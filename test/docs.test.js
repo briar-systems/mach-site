@@ -95,7 +95,7 @@ test("every release is built under its minor, and the newest at the root too", (
     assert.equal(read("7.4/types.html").replace(/\.\.\/\.\.\//g, "../").replace(/"\.\.\/(docs\.(css|js)|7\.\d\/|[a-z]+\.html)/g, '"$1'), read("types.html").replace(/"\.\.\/(docs\.(css|js)|7\.\d\/|[a-z]+\.html)/g, '"$1'));
     // one shell: the page is marked in the sidebar, which lists that release's pages
     assert.match(read("7.3/packs.html"), /class="nav-link active" href="packs\.html"/);
-    assert.equal(read("7.3/packs.html").match(/class="nav-link/g).length, 3);
+    assert.equal(read("7.3/packs.html").match(/class="nav-link( active)?"/g).length, 3);
     assert.match(read("7.3/search.js"), /^\/\/ generated[^\n]*\nwindow\.machDocs = \[\{"title":"Overview"/);
     assert.match(read("7.3/search.js"), /"sections":\[\{"title":"Unrolling","id":"unrolling"\}\]/);
   });

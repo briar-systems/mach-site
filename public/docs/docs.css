@@ -19,12 +19,12 @@
   --code-bg: #000000;
   --font-sans: "Courier Prime", "Courier New", Courier, monospace;
   --font-mono: "Courier Prime", "Courier New", Courier, monospace;
-  --topbar-h: 60px;
   --sidebar-w: 280px;
   --toc-w: 230px;
 }
 
-html { color-scheme: dark; scroll-behavior: smooth; }
+html { color-scheme: dark; }
+.page { scroll-behavior: smooth; }
 
 body {
   font-family: var(--font-sans);
@@ -39,24 +39,7 @@ a:hover { color: var(--text-bright); }
 
 :focus-visible { outline: 2px solid var(--magenta); outline-offset: 2px; border-radius: 0; }
 
-/* top bar */
-.topbar {
-  position: fixed;
-  top: 0; left: 0; right: 0;
-  height: var(--topbar-h);
-  display: flex;
-  align-items: center;
-  padding: 0 1.25rem;
-  gap: 1rem;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-  z-index: 50;
-}
-
-.brand { display: flex; align-items: center; gap: 0.55rem; color: var(--text-bright); font-weight: 600; }
-.brand img { display: block; }
-.brand .brand-docs { color: var(--text-dim); font-weight: 500; }
-
+/* the header is nav.css's. these are the controls this page adds to it */
 .badge {
   font-family: var(--font-mono);
   font-size: 0.66rem;
@@ -103,16 +86,9 @@ a:hover { color: var(--text-bright); }
 .badge-removed { color: #000000; background: var(--magenta); border-color: var(--magenta); }
 .badge-new     { color: var(--magenta); border-color: var(--magenta); }
 
-.topbar-spacer { flex: 1; }
-.topbar-actions { display: flex; align-items: center; gap: 1rem; }
-.topbar-actions a { color: var(--text-dim); font-size: 0.9rem; }
-.topbar-actions a:hover { color: var(--text-bright); }
-.topbar-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--border-light); }
-.topbar-icon svg { width: 16px; height: 16px; fill: currentColor; }
-.topbar-icon:hover { border-color: var(--text-dim); }
-
 .search-trigger {
   display: flex;
+  margin-left: auto;
   align-items: center;
   gap: 0.6rem;
   background: var(--bg-raised);
@@ -163,15 +139,14 @@ a:hover { color: var(--text-bright); }
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--toc-w);
   max-width: 1400px;
   margin: 0 auto;
-  padding-top: var(--topbar-h);
 }
 
 /* sidebar */
 .sidebar {
   position: sticky;
-  top: var(--topbar-h);
+  top: 0;
   align-self: start;
-  height: calc(100vh - var(--topbar-h));
+  height: calc(100vh - var(--nav-total));
   overflow-y: auto;
   padding: 1.75rem 1rem 3rem 1.25rem;
   border-right: 1px solid var(--border);
@@ -246,14 +221,14 @@ a:hover { color: var(--text-bright); }
   margin: 2.75rem 0 0.9rem;
   padding-top: 0.5rem;
   letter-spacing: -0.01em;
-  scroll-margin-top: calc(var(--topbar-h) + 1rem);
+  scroll-margin-top: 1rem;
 }
 .content h3 {
   font-size: 1.1rem;
   font-weight: 600;
   color: var(--text-bright);
   margin: 1.9rem 0 0.6rem;
-  scroll-margin-top: calc(var(--topbar-h) + 1rem);
+  scroll-margin-top: 1rem;
 }
 .content p { margin: 0.9rem 0; }
 .content ul, .content ol { margin: 0.9rem 0 0.9rem 1.4rem; }
@@ -399,9 +374,9 @@ pre.code code { font-size: inherit; color: var(--text); }
 /* on-this-page TOC */
 .toc {
   position: sticky;
-  top: var(--topbar-h);
+  top: 0;
   align-self: start;
-  height: calc(100vh - var(--topbar-h));
+  height: calc(100vh - var(--nav-total));
   overflow-y: auto;
   padding: 2.5rem 1.25rem 3rem 0.5rem;
 }
@@ -491,10 +466,9 @@ pre.code code { font-size: inherit; color: var(--text); }
   .menu-toggle { display: block; }
   .docs-layout { grid-template-columns: 1fr; }
   .search-trigger .kbd { display: none; }
-  .topbar { gap: 0.75rem; }
   .sidebar {
     position: fixed;
-    top: var(--topbar-h);
+    top: var(--nav-total);
     left: 0;
     width: min(300px, 84vw);
     background: var(--bg);
@@ -507,12 +481,7 @@ pre.code code { font-size: inherit; color: var(--text); }
   .content h1 { font-size: 1.9rem; }
 }
 
-@media (max-width: 480px) {
-  .brand .brand-docs, .topbar-actions a:not(.topbar-icon) { display: none; }
-  .topbar-actions { gap: 0.5rem; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
+  .page { scroll-behavior: auto; }
   .sidebar { transition: none; }
 }
