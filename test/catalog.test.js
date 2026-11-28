@@ -2,7 +2,7 @@
 // this test starts (test/stub/github.js), and which has no catalog on its
 // volume yet:
 //   SITE_URL=http://127.0.0.1:8080 STUB_PORT=18212 STUB_TOKEN=test-token \
-//   WEBHOOK_SECRET=test-secret node --test test/catalog.test.js
+//   WEBHOOK_SECRET=test-secret MACH_BUILT=7.3.1 node --test test/catalog.test.js
 // it checks the cold start, the webhook's signature check, the refresh, the
 // json, the page with and without filters, that serving the page never calls
 // github, and that a merged entry shows once the webhook fires.
@@ -19,9 +19,8 @@ const PORT = process.env.STUB_PORT;
 const TOKEN = process.env.STUB_TOKEN;
 const SECRET = process.env.WEBHOOK_SECRET;
 const FIXTURE = path.join(__dirname, "stub", "entries.json");
-// the newest release the docs pages the image holds were built for, as the
-// checkout's own build of them says
-const DOCS = BASE ? require("../public/docs/versions.json")[0] : null;
+// the mach release the image was built on, as its built.json says
+const BUILT = process.env.MACH_BUILT;
 
 function request(method, urlPath, headers = {}, body = "") {
   return new Promise((resolve, reject) => {
@@ -87,7 +86,7 @@ test("a cold start with github unreachable serves the unavailable notice", async
   assert.equal(json.status, 503);
   const health = await request("GET", "/healthz", { host: "healthcheck.railway.app" });
   assert.equal(health.status, 200);
-  assert.equal(health.body, `ok\ncatalog_generated none\nllms_version none\ndocs_version ${DOCS}\n`);
+  assert.equal(health.body, `ok\ncatalog_generated none\nllms_version none\nmach_version ${BUILT}\n`);
 });
 
 test("the stub starts", async () => {
@@ -192,5 +191,5 @@ test("an entry merged into the listing shows once the webhook fires", async () =
 
 test("the health check reports the catalog's age", async () => {
   const res = await request("GET", "/healthz");
-  assert.match(res.body, /^ok\ncatalog_generated \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\ncatalog_age_seconds \d+\ncatalog_stale false\nllms_version none\ndocs_version [\d.]+\n$/);
+  assert.match(res.body, /^ok\ncatalog_generated \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\ncatalog_age_seconds \d+\ncatalog_stale false\nllms_version none\nmach_version [\d.]+\n$/);
 });
