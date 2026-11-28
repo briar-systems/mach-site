@@ -1,16 +1,8 @@
 /* the playground: one viewport, no page scroll. it sits on style.css's tokens */
-html:has(.pg-page), .pg-page { height: 100%; overflow: hidden; }
-.pg-page { --nav-h: 52px; --pg-row: 22px; display: flex; flex-direction: column; font-size: 14px; line-height: 1.5; }
-.pg-page .nav { flex: none; }
-.pg-page .nav-inner { max-width: none; padding: 0 16px; }
-.pg-page .brand { font-size: 20px; gap: 10px; }
-.pg-page .brand .mark { width: 18px; height: 18px; }
-.pg-page .nav-links { gap: 24px; font-size: 14px; }
-.pg-page .nav-icon { width: 32px; height: 32px; }
-.pg-page .nav-icon svg { width: 15px; height: 15px; }
+.pg-page { --pg-row: 22px; font-size: 14px; line-height: 1.5; }
 .pg-page [hidden] { display: none !important; }
 
-.pg { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pg { display: flex; flex-direction: column; overflow: hidden; }
 
 /* the bar: what is loaded on the left, how it builds on the right */
 .pg-bar { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 10px 16px; }
@@ -34,7 +26,7 @@ html:has(.pg-page), .pg-page { height: 100%; overflow: hidden; }
 /* popovers under a bar button */
 .pg-menu { position: relative; }
 .pg-pop {
-  position: absolute; top: calc(100% + 6px); z-index: 30; max-width: calc(100vw - 32px); max-height: calc(100dvh - 140px); overflow-y: auto;
+  position: absolute; top: calc(100% + 6px); z-index: 30; max-width: calc(100vw - 32px); max-height: calc(100dvh - var(--nav-total) - 88px); overflow-y: auto;
   background: var(--bg); border: 1px solid var(--accent); scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
 }
 .pg-examples { left: 0; display: grid; grid-template-columns: repeat(2, 330px); }
@@ -182,14 +174,12 @@ html:has(.pg-page), .pg-page { height: 100%; overflow: hidden; }
 .pg-status-btn { padding: 0; font: inherit; font-weight: 700; color: #000000; background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 
 @media (max-width: 900px) {
-  html:has(.pg-page), .pg-page { height: auto; overflow: visible; }
+  .pg { display: block; overflow-y: auto; }
   .pg-work { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; }
   .pg-pane { height: 72dvh; min-height: 360px; }
   .pg-libs { height: 44dvh; margin-right: 0; }
   .pg-split { display: none; }
   .pg-bar { padding: 10px 12px; }
-  .pg-page .nav-inner { padding: 0 12px; }
-  .pg-page .nav-links { gap: 16px; }
   .pg-examples { grid-template-columns: minmax(0, 1fr); width: calc(100vw - 24px); }
   .pg-group + .pg-group { border-left: 0; border-top: 1px solid var(--line); }
   .pg-target { position: fixed; top: auto; left: 12px; right: 12px; width: auto; }

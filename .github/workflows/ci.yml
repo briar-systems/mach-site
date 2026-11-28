@@ -88,6 +88,9 @@ jobs:
       - name: Run the docs tests
         run: node --test test/docs.test.js
 
+      - name: Run the header tests
+        run: node --test test/nav.test.js
+
   llms:
     runs-on: ubuntu-latest
     steps:

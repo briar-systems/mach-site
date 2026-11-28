@@ -13,10 +13,10 @@
   --text-faint: #6B6B6B;
   --font: "Courier Prime", "Courier New", Courier, monospace;
   --gutter: 56px;
-  --nav-h: 72px;
 }
 
-html { color-scheme: dark; scroll-behavior: smooth; background: var(--bg); }
+html { color-scheme: dark; background: var(--bg); }
+.page { scroll-behavior: smooth; }
 
 body {
   font-family: var(--font);
@@ -44,18 +44,6 @@ svg { display: block; }
 .badge-version:empty { display: none; }
 .label .badge-version::before { content: " · release "; }
 .bar .badge-version::before { content: " "; }
-
-/* nav */
-.nav { position: sticky; top: 0; z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line); }
-.nav-inner { display: flex; align-items: center; justify-content: space-between; height: var(--nav-h); }
-.brand { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 700; }
-.brand .mark { color: var(--accent); }
-.nav-links { display: flex; align-items: center; gap: 32px; font-size: 16px; }
-.nav-links > a:hover { color: var(--accent); }
-.nav-icons { display: flex; align-items: center; gap: 8px; }
-.nav-icon { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid var(--text); }
-.nav-icon svg { width: 18px; height: 18px; fill: currentColor; }
-.nav-icon:hover { border-color: var(--accent); color: var(--accent); }
 
 /* hero */
 .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
@@ -239,8 +227,7 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 
 /* ecosystem */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.nav-links a[aria-current="page"] { color: var(--accent); }
-.eco { min-height: calc(100vh - var(--nav-h) - 56px); }
+.eco { min-height: calc(100vh - var(--nav-total) - 56px); }
 .eco h1 { font-size: 44px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
 .eco-intro { display: flex; flex-direction: column; gap: 24px; }
 .eco-link { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; }
@@ -320,8 +307,7 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 }
 
 @media (max-width: 900px) {
-  :root { --gutter: 24px; --nav-h: 60px; }
-  .nav-links { gap: 24px; }
+  :root { --gutter: 24px; }
   .hero-cone { position: relative; height: auto; aspect-ratio: 1440 / 800; order: 2; }
   .hero { display: flex; flex-direction: column; }
   .hero-inner { min-height: 0; padding-top: 48px; padding-bottom: 32px; }
@@ -344,11 +330,6 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 }
 
 @media (max-width: 640px) {
-  .nav-extra, .nav-icons { display: none; }
-  .brand { gap: 10px; font-size: 22px; }
-  .nav-links { gap: 16px; font-size: 15px; }
-  .nav-icons { gap: 4px; }
-  .nav-icon { width: 34px; height: 34px; }
   :root { --gutter: 16px; }
   body { font-size: 16px; }
   .principles { grid-template-columns: minmax(0, 1fr); }
@@ -368,6 +349,6 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
+  .page { scroll-behavior: auto; }
   .fan-pulses { display: none; }
 }
