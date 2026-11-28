@@ -20,6 +20,7 @@
             rel="stylesheet"
             href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap"
         />
+        <link rel="stylesheet" href="nav.css" />
         <link rel="stylesheet" href="style.css" />
         <script>
             // enhances the install widget: detects the visitor's OS and wires the selector and copy button.
@@ -103,7 +104,7 @@
         </svg>
 
         <nav class="nav">
-            <div class="wrap nav-inner">
+            <div class="nav-inner">
                 <a href="./" class="brand">
                     <svg class="mark" aria-hidden="true"><use href="#mark" /></svg>
                     <span>mach</span>
@@ -125,136 +126,137 @@
             </div>
         </nav>
 
-        <header class="hero">
-            <svg
-                class="hero-cone"
-                viewBox="0 0 1440 800"
-                preserveAspectRatio="xMidYMid slice"
-                data-cone="2"
-                data-apex-x="1150"
-                data-apex-y="400"
-                role="img"
-                aria-label="A Mach cone: wavefronts spread from a body moving at twice their speed, bounded by a shock envelope"
-            ></svg>
-            <div class="wrap hero-inner">
-                <div class="hero-copy">
-                    <p class="label">systems programming language<span class="badge-version"></span></p>
-                    <h1>mach</h1>
-                    <p class="lede">
-                        Mach is a small, explicit systems language for compilers,
-                        kernels, runtimes and games: anywhere performance is a
-                        requirement and hidden behavior is a liability.
-                    </p>
-                    <div class="install" id="install">
-                        <div class="install-os" role="group" aria-label="Select your operating system">
-                            <button type="button" class="install-os-btn" data-os="linux" aria-pressed="false">linux</button>
-                            <button type="button" class="install-os-btn" data-os="macos" aria-pressed="false">macos</button>
-                            <button type="button" class="install-os-btn" data-os="windows" aria-pressed="false">windows</button>
-                        </div>
-                        <div class="install-panel os-only" data-os="linux">
-                            <div class="cmd">
-                                <span class="prompt">&gt;</span><code>curl -fsSL https://machlang.org/install.sh | sh</code>
-                                <button type="button" class="copy-btn"><svg aria-hidden="true"><use href="#icon-copy" /></svg><span class="copy-label">copy</span></button>
+        <div class="page" tabindex="-1" autofocus>
+            <header class="hero">
+                <svg
+                    class="hero-cone"
+                    viewBox="0 0 1440 800"
+                    preserveAspectRatio="xMidYMid slice"
+                    data-cone="2"
+                    data-apex-x="1150"
+                    data-apex-y="400"
+                    role="img"
+                    aria-label="A Mach cone: wavefronts spread from a body moving at twice their speed, bounded by a shock envelope"
+                ></svg>
+                <div class="wrap hero-inner">
+                    <div class="hero-copy">
+                        <p class="label">systems programming language<span class="badge-version"></span></p>
+                        <h1>mach</h1>
+                        <p class="lede">
+                            Mach is a small, explicit systems language for compilers,
+                            kernels, runtimes and games: anywhere performance is a
+                            requirement and hidden behavior is a liability.
+                        </p>
+                        <div class="install" id="install">
+                            <div class="install-os" role="group" aria-label="Select your operating system">
+                                <button type="button" class="install-os-btn" data-os="linux" aria-pressed="false">linux</button>
+                                <button type="button" class="install-os-btn" data-os="macos" aria-pressed="false">macos</button>
+                                <button type="button" class="install-os-btn" data-os="windows" aria-pressed="false">windows</button>
                             </div>
-                        </div>
-                        <div class="install-panel os-only" data-os="macos">
-                            <div class="cmd">
-                                <span class="prompt">&gt;</span><code>curl -fsSL https://machlang.org/install.sh | sh</code>
-                                <button type="button" class="copy-btn"><svg aria-hidden="true"><use href="#icon-copy" /></svg><span class="copy-label">copy</span></button>
+                            <div class="install-panel os-only" data-os="linux">
+                                <div class="cmd">
+                                    <span class="prompt">&gt;</span><code>curl -fsSL https://machlang.org/install.sh | sh</code>
+                                    <button type="button" class="copy-btn"><svg aria-hidden="true"><use href="#icon-copy" /></svg><span class="copy-label">copy</span></button>
+                                </div>
                             </div>
-                        </div>
-                        <div class="install-panel os-only" data-os="windows">
-                            <div class="cmd">
-                                <span class="prompt">&gt;</span><code>irm https://machlang.org/install.ps1 | iex</code>
-                                <button type="button" class="copy-btn"><svg aria-hidden="true"><use href="#icon-copy" /></svg><span class="copy-label">copy</span></button>
+                            <div class="install-panel os-only" data-os="macos">
+                                <div class="cmd">
+                                    <span class="prompt">&gt;</span><code>curl -fsSL https://machlang.org/install.sh | sh</code>
+                                    <button type="button" class="copy-btn"><svg aria-hidden="true"><use href="#icon-copy" /></svg><span class="copy-label">copy</span></button>
+                                </div>
                             </div>
-                            <p class="note">run it in powershell</p>
+                            <div class="install-panel os-only" data-os="windows">
+                                <div class="cmd">
+                                    <span class="prompt">&gt;</span><code>irm https://machlang.org/install.ps1 | iex</code>
+                                    <button type="button" class="copy-btn"><svg aria-hidden="true"><use href="#icon-copy" /></svg><span class="copy-label">copy</span></button>
+                                </div>
+                                <p class="note">run it in powershell</p>
+                            </div>
+                            <p class="note">
+                                installs the latest
+                                <a href="https://github.com/briar-systems/mach/releases" target="_blank">release</a>
+                                to <code class="os-only" data-os="linux macos">~/.local/bin</code><span class="os-only" data-os=""> or </span><code class="os-only" data-os="windows">%LOCALAPPDATA%\mach\bin</code>
+                            </p>
                         </div>
-                        <p class="note">
-                            installs the latest
-                            <a href="https://github.com/briar-systems/mach/releases" target="_blank">release</a>
-                            to <code class="os-only" data-os="linux macos">~/.local/bin</code><span class="os-only" data-os=""> or </span><code class="os-only" data-os="windows">%LOCALAPPDATA%\mach\bin</code>
+                        <div class="actions">
+                            <a href="docs/" class="btn btn-primary">read the reference <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                            <a href="playground/" class="btn">try in browser</a>
+                            <a href="https://github.com/briar-systems/mach" target="_blank" class="btn">source</a>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <main>
+                <section class="section wrap" aria-labelledby="principles-label">
+                    <p class="label" id="principles-label">principles</p>
+                    <div class="principles">
+                        <div class="panel channel">
+                            <span class="channel-id">CH1</span>
+                            <h3>No hidden control flow</h3>
+                            <p>No exceptions, no destructors, no overloaded operators. Execution goes where the code says and nowhere else.</p>
+                        </div>
+                        <div class="panel channel">
+                            <span class="channel-id">CH2</span>
+                            <h3>No hidden allocation</h3>
+                            <p>No garbage collector and no runtime quietly reaching for the heap. Memory moves when you move it.</p>
+                        </div>
+                        <div class="panel channel">
+                            <span class="channel-id">CH3</span>
+                            <h3>Types on the page</h3>
+                            <p>Nothing is inferred. Every binding states its type, so a reader never has to reconstruct what the compiler decided.</p>
+                        </div>
+                        <div class="panel channel">
+                            <span class="channel-id">CH4</span>
+                            <h3>One toolchain</h3>
+                            <p>A single binary builds, links, tests, formats, vendors dependencies and cross-compiles. Nothing else to install.</p>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="section wrap" aria-labelledby="closer-title">
+                    <div class="split split-head">
+                        <div class="section-head">
+                            <p class="label">a closer look · examples/alloc.mach</p>
+                            <h2 id="closer-title">Nothing happens off the page.</h2>
+                        </div>
+                        <p class="prose">
+                            Read a Mach program top to bottom and you have read everything
+                            it does. The allocator is a value it holds, each allocation names
+                            its type, each failure comes back as a value it checks, and each
+                            free is written where it happens. Not even the runtime is out of
+                            sight: it is a standard library module the program imports, not
+                            something the compiler slips in.
                         </p>
                     </div>
-                    <div class="actions">
-                        <a href="docs/" class="btn btn-primary">read the reference <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
-                        <a href="playground/" class="btn">try in browser</a>
-                        <a href="https://github.com/briar-systems/mach" target="_blank" class="btn">source</a>
+                    <div class="panel annotated" data-annotate="examples/alloc.mach">
+                        <div class="ann-code code"></div>
+                        <ol class="ann-notes">
+                            <li data-match="use std.runtime;">the runtime is a std module you import, not part of the compiler</li>
+                            <li data-match="#[symbol(&quot;main&quot;)]">main is exported by name, for the runtime's _start to call</li>
+                            <li data-match="val count:">every binding states its type</li>
+                            <li data-match="var a:">the allocator is a value you hold</li>
+                            <li data-match="A.allocate">each allocation names its allocator and its type</li>
+                            <li data-match="if (sel r.err)">failure is a value you check, never thrown</li>
+                            <li data-match="= r.ok">reachable because the error branch returned</li>
+                            <li data-match="A.deallocate">freed by the same allocator, on the page</li>
+                        </ol>
                     </div>
-                </div>
-            </div>
-        </header>
+                </section>
 
-        <main>
-            <section class="section wrap" aria-labelledby="principles-label">
-                <p class="label" id="principles-label">principles</p>
-                <div class="principles">
-                    <div class="panel channel">
-                        <span class="channel-id">CH1</span>
-                        <h3>No hidden control flow</h3>
-                        <p>No exceptions, no destructors, no overloaded operators. Execution goes where the code says and nowhere else.</p>
-                    </div>
-                    <div class="panel channel">
-                        <span class="channel-id">CH2</span>
-                        <h3>No hidden allocation</h3>
-                        <p>No garbage collector and no runtime quietly reaching for the heap. Memory moves when you move it.</p>
-                    </div>
-                    <div class="panel channel">
-                        <span class="channel-id">CH3</span>
-                        <h3>Types on the page</h3>
-                        <p>Nothing is inferred. Every binding states its type, so a reader never has to reconstruct what the compiler decided.</p>
-                    </div>
-                    <div class="panel channel">
-                        <span class="channel-id">CH4</span>
-                        <h3>One toolchain</h3>
-                        <p>A single binary builds, links, tests, formats, vendors dependencies and cross-compiles. Nothing else to install.</p>
-                    </div>
-                </div>
-            </section>
-
-            <section class="section wrap" aria-labelledby="closer-title">
-                <div class="split split-head">
-                    <div class="section-head">
-                        <p class="label">a closer look · examples/alloc.mach</p>
-                        <h2 id="closer-title">Nothing happens off the page.</h2>
-                    </div>
-                    <p class="prose">
-                        Read a Mach program top to bottom and you have read everything
-                        it does. The allocator is a value it holds, each allocation names
-                        its type, each failure comes back as a value it checks, and each
-                        free is written where it happens. Not even the runtime is out of
-                        sight: it is a standard library module the program imports, not
-                        something the compiler slips in.
-                    </p>
-                </div>
-                <div class="panel annotated" data-annotate="examples/alloc.mach">
-                    <div class="ann-code code"></div>
-                    <ol class="ann-notes">
-                        <li data-match="use std.runtime;">the runtime is a std module you import, not part of the compiler</li>
-                        <li data-match="#[symbol(&quot;main&quot;)]">main is exported by name, for the runtime's _start to call</li>
-                        <li data-match="val count:">every binding states its type</li>
-                        <li data-match="var a:">the allocator is a value you hold</li>
-                        <li data-match="A.allocate">each allocation names its allocator and its type</li>
-                        <li data-match="if (sel r.err)">failure is a value you check, never thrown</li>
-                        <li data-match="= r.ok">reachable because the error branch returned</li>
-                        <li data-match="A.deallocate">freed by the same allocator, on the page</li>
-                    </ol>
-                </div>
-            </section>
-
-            <section class="section wrap" aria-labelledby="uses-label">
-                <p class="label" id="uses-label">what it's for</p>
-                <div class="uses">
-                    <div class="use">
-                        <div class="use-copy">
-                            <span class="use-n">01</span>
-                            <h3>Operating systems, firmware and bootloaders</h3>
-                            <p>Write the kernel, the bootloader and the build tools in one language. Freestanding targets and assembly live in the same source as everything else.</p>
-                            <a href="docs/asm.html" class="more">inline assembly <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
-                        </div>
-                        <div class="use-evidence">
-                            <div class="panel">
-                                <div class="panel-head">mach.toml</div>
+                <section class="section wrap" aria-labelledby="uses-label">
+                    <p class="label" id="uses-label">what it's for</p>
+                    <div class="uses">
+                        <div class="use">
+                            <div class="use-copy">
+                                <span class="use-n">01</span>
+                                <h3>Operating systems, firmware and bootloaders</h3>
+                                <p>Write the kernel, the bootloader and the build tools in one language. Freestanding targets and assembly live in the same source as everything else.</p>
+                                <a href="docs/asm.html" class="more">inline assembly <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                            </div>
+                            <div class="use-evidence">
+                                <div class="panel">
+                                    <div class="panel-head">mach.toml</div>
 <pre class="code"><code data-toml>[target.boot]
 arch = "x86_64"
 sys  = "freestanding"
@@ -262,30 +264,30 @@ abi  = "sysv64"
 isa  = "x86-64"
 of   = "elf"         # loadable by limine or grub
 stack_reserve = 65536</code></pre>
-                            </div>
-                            <div class="panel">
-                                <div class="panel-head">src/cpu.mach</div>
+                                </div>
+                                <div class="panel">
+                                    <div class="panel-head">src/cpu.mach</div>
 <pre class="code"><code data-mach>pub fun halt() {
     asm x86-64 {
         cli
         hlt
     }
 }</code></pre>
+                                </div>
                             </div>
                         </div>
-                    </div>
 
-                    <div class="use">
-                        <div class="use-copy">
-                            <span class="use-n">02</span>
-                            <h3>Constant-time cryptography</h3>
-                            <p>Mark a value secret and the compiler refuses to let it steer a branch, an index or a timing. Constant-time code, checked instead of hoped for.</p>
-                            <a href="docs/secrecy.html#assurance" class="chip chip-warn">experimental preview</a>
-                            <a href="docs/secrecy.html" class="more">secrecy <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
-                        </div>
-                        <div class="use-evidence">
-                            <div class="panel">
-                                <div class="panel-head">src/mac.mach</div>
+                        <div class="use">
+                            <div class="use-copy">
+                                <span class="use-n">02</span>
+                                <h3>Constant-time cryptography</h3>
+                                <p>Mark a value secret and the compiler refuses to let it steer a branch, an index or a timing. Constant-time code, checked instead of hoped for.</p>
+                                <a href="docs/secrecy.html#assurance" class="chip chip-warn">experimental preview</a>
+                                <a href="docs/secrecy.html" class="more">secrecy <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                            </div>
+                            <div class="use-evidence">
+                                <div class="panel">
+                                    <div class="panel-head">src/mac.mach</div>
 <pre class="code"><code data-mach>#[constant_time("soft")]
 fun check(mac: ^u64, want: ^u64) u8 {
     if (mac == want) {
@@ -293,22 +295,22 @@ fun check(mac: ^u64, want: ^u64) u8 {
     }
     ret 0;
 }</code></pre>
-                            </div>
+                                </div>
 <pre class="diagnostic"><b>error[secret.branch] secret value used as a branch condition</b>
   @ src/mac.mach:3:5</pre>
+                            </div>
                         </div>
-                    </div>
 
-                    <div class="use">
-                        <div class="use-copy">
-                            <span class="use-n">03</span>
-                            <h3>GPU compute and shaders</h3>
-                            <p>Vertex, fragment and compute stages are Mach functions. A spirv target compiles them straight to a finished SPIR-V module a Vulkan driver loads, with no shading language on the side and no second toolchain.</p>
-                            <a href="docs/shaders.html" class="more">gpu shaders <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
-                        </div>
-                        <div class="use-evidence">
-                            <div class="panel">
-                                <div class="panel-head">src/sim.mach</div>
+                        <div class="use">
+                            <div class="use-copy">
+                                <span class="use-n">03</span>
+                                <h3>GPU compute and shaders</h3>
+                                <p>Vertex, fragment and compute stages are Mach functions. A spirv target compiles them straight to a finished SPIR-V module a Vulkan driver loads, with no shading language on the side and no second toolchain.</p>
+                                <a href="docs/shaders.html" class="more">gpu shaders <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                            </div>
+                            <div class="use-evidence">
+                                <div class="panel">
+                                    <div class="panel-head">src/sim.mach</div>
 <pre class="code"><code data-mach>rec Particles {
     position: [64]f32x4;
     velocity: [64]f32x4;
@@ -326,38 +328,38 @@ fun step() {
     val i: u32 = global_id[0];
     particles.position[i] = particles.position[i] + particles.velocity[i];
 }</code></pre>
-                            </div>
-                            <div class="panel">
-                                <div class="panel-head">mach.toml</div>
+                                </div>
+                                <div class="panel">
+                                    <div class="panel-head">mach.toml</div>
 <pre class="code"><code data-toml>[target.gpu]
 arch = "spirv"
 sys  = "vulkan"
 abi  = "shader"
 env  = "vulkan1.3"</code></pre>
+                                </div>
                             </div>
                         </div>
                     </div>
-                </div>
-            </section>
+                </section>
 
-            <section class="section wrap" id="targets" aria-labelledby="targets-title">
-                <div class="split split-head">
-                    <div class="section-head">
-                        <p class="label">targets</p>
-                        <h2 id="targets-title">One source, every target.</h2>
+                <section class="section wrap" id="targets" aria-labelledby="targets-title">
+                    <div class="split split-head">
+                        <div class="section-head">
+                            <p class="label">targets</p>
+                            <h2 id="targets-title">One source, every target.</h2>
+                        </div>
+                        <p class="prose">
+                            A target is a fully spelled tuple of arch, sys and abi, plus
+                            the instruction set and extensions every host it runs on is
+                            promised to have.
+                            Declare them once in <code>mach.toml</code> and one command
+                            builds every cell, from a desktop binary to a bare-metal
+                            image to a GPU module.
+                        </p>
                     </div>
-                    <p class="prose">
-                        A target is a fully spelled tuple of arch, sys and abi, plus
-                        the instruction set and extensions every host it runs on is
-                        promised to have.
-                        Declare them once in <code>mach.toml</code> and one command
-                        builds every cell, from a desktop binary to a bare-metal
-                        image to a GPU module.
-                    </p>
-                </div>
-                <div class="split">
-                    <div class="panel">
-                        <div class="panel-head">mach.toml</div>
+                    <div class="split">
+                        <div class="panel">
+                            <div class="panel-head">mach.toml</div>
 <pre class="code"><code data-toml>[target.linux]
 arch = "x86_64"
 sys  = "linux"
@@ -387,57 +389,57 @@ arch = "spirv"
 sys  = "vulkan"
 abi  = "shader"
 env  = "vulkan1.3"</code></pre>
-                    </div>
-                    <div class="fanout">
-                        <div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach build . --all</code></div>
-                        <svg class="fanout-map" viewBox="0 0 640 560" role="img" aria-label="One source tree fanning out to five build targets: linux, mac, windows, a bare-metal board and a SPIR-V GPU module">
-                            <g class="fan-links">
-                                <path d="M 156 280 C 260 280, 270 48, 380 48"></path>
-                                <path d="M 156 280 C 260 280, 270 164, 380 164"></path>
-                                <path d="M 156 280 C 260 280, 270 280, 380 280"></path>
-                                <path d="M 156 280 C 260 280, 270 396, 380 396"></path>
-                                <path d="M 156 280 C 260 280, 270 512, 380 512"></path>
-                            </g>
-                            <g class="fan-pulses">
-                                <path pathLength="100" d="M 156 280 C 260 280, 270 48, 380 48"></path>
-                                <path pathLength="100" d="M 156 280 C 260 280, 270 164, 380 164"></path>
-                                <path pathLength="100" d="M 156 280 C 260 280, 270 280, 380 280"></path>
-                                <path pathLength="100" d="M 156 280 C 260 280, 270 396, 380 396"></path>
-                                <path pathLength="100" d="M 156 280 C 260 280, 270 512, 380 512"></path>
-                            </g>
-                            <g class="fan-source">
-                                <rect x="8" y="246" width="148" height="68"></rect>
-                                <text x="82" y="274" text-anchor="middle" class="fan-name">src/</text>
-                                <text x="82" y="296" text-anchor="middle" class="fan-sub">one source</text>
-                            </g>
-                            <g class="fan-cell">
-                                <rect x="380" y="18" width="252" height="60"></rect>
-                                <text x="394" y="42" class="fan-name">linux</text><text x="618" y="42" text-anchor="end" class="fan-sub">.elf</text>
-                                <text x="394" y="64" class="fan-sub">x86_64 · x86-64-v3 + sha</text>
-                            </g>
-                            <g class="fan-cell">
-                                <rect x="380" y="134" width="252" height="60"></rect>
-                                <text x="394" y="158" class="fan-name">mac</text><text x="618" y="158" text-anchor="end" class="fan-sub">.macho</text>
-                                <text x="394" y="180" class="fan-sub">aarch64 · darwin</text>
-                            </g>
-                            <g class="fan-cell">
-                                <rect x="380" y="250" width="252" height="60"></rect>
-                                <text x="394" y="274" class="fan-name">win</text><text x="618" y="274" text-anchor="end" class="fan-sub">.coff</text>
-                                <text x="394" y="296" class="fan-sub">x86_64 · windows</text>
-                            </g>
-                            <g class="fan-cell">
-                                <rect x="380" y="366" width="252" height="60"></rect>
-                                <text x="394" y="390" class="fan-name">board</text><text x="618" y="390" text-anchor="end" class="fan-sub">.elf</text>
-                                <text x="394" y="412" class="fan-sub">rv32imc · bare metal</text>
-                            </g>
-                            <g class="fan-cell">
-                                <rect x="380" y="482" width="252" height="60"></rect>
-                                <text x="394" y="506" class="fan-name">gpu</text><text x="618" y="506" text-anchor="end" class="fan-sub">.spv</text>
-                                <text x="394" y="528" class="fan-sub">spirv · vulkan1.3</text>
-                            </g>
-                        </svg>
-                        <div class="panel">
-                            <div class="panel-head">src/sha.mach · the target's extensions are comptime facts</div>
+                        </div>
+                        <div class="fanout">
+                            <div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach build . --all</code></div>
+                            <svg class="fanout-map" viewBox="0 0 640 560" role="img" aria-label="One source tree fanning out to five build targets: linux, mac, windows, a bare-metal board and a SPIR-V GPU module">
+                                <g class="fan-links">
+                                    <path d="M 156 280 C 260 280, 270 48, 380 48"></path>
+                                    <path d="M 156 280 C 260 280, 270 164, 380 164"></path>
+                                    <path d="M 156 280 C 260 280, 270 280, 380 280"></path>
+                                    <path d="M 156 280 C 260 280, 270 396, 380 396"></path>
+                                    <path d="M 156 280 C 260 280, 270 512, 380 512"></path>
+                                </g>
+                                <g class="fan-pulses">
+                                    <path pathLength="100" d="M 156 280 C 260 280, 270 48, 380 48"></path>
+                                    <path pathLength="100" d="M 156 280 C 260 280, 270 164, 380 164"></path>
+                                    <path pathLength="100" d="M 156 280 C 260 280, 270 280, 380 280"></path>
+                                    <path pathLength="100" d="M 156 280 C 260 280, 270 396, 380 396"></path>
+                                    <path pathLength="100" d="M 156 280 C 260 280, 270 512, 380 512"></path>
+                                </g>
+                                <g class="fan-source">
+                                    <rect x="8" y="246" width="148" height="68"></rect>
+                                    <text x="82" y="274" text-anchor="middle" class="fan-name">src/</text>
+                                    <text x="82" y="296" text-anchor="middle" class="fan-sub">one source</text>
+                                </g>
+                                <g class="fan-cell">
+                                    <rect x="380" y="18" width="252" height="60"></rect>
+                                    <text x="394" y="42" class="fan-name">linux</text><text x="618" y="42" text-anchor="end" class="fan-sub">.elf</text>
+                                    <text x="394" y="64" class="fan-sub">x86_64 · x86-64-v3 + sha</text>
+                                </g>
+                                <g class="fan-cell">
+                                    <rect x="380" y="134" width="252" height="60"></rect>
+                                    <text x="394" y="158" class="fan-name">mac</text><text x="618" y="158" text-anchor="end" class="fan-sub">.macho</text>
+                                    <text x="394" y="180" class="fan-sub">aarch64 · darwin</text>
+                                </g>
+                                <g class="fan-cell">
+                                    <rect x="380" y="250" width="252" height="60"></rect>
+                                    <text x="394" y="274" class="fan-name">win</text><text x="618" y="274" text-anchor="end" class="fan-sub">.coff</text>
+                                    <text x="394" y="296" class="fan-sub">x86_64 · windows</text>
+                                </g>
+                                <g class="fan-cell">
+                                    <rect x="380" y="366" width="252" height="60"></rect>
+                                    <text x="394" y="390" class="fan-name">board</text><text x="618" y="390" text-anchor="end" class="fan-sub">.elf</text>
+                                    <text x="394" y="412" class="fan-sub">rv32imc · bare metal</text>
+                                </g>
+                                <g class="fan-cell">
+                                    <rect x="380" y="482" width="252" height="60"></rect>
+                                    <text x="394" y="506" class="fan-name">gpu</text><text x="618" y="506" text-anchor="end" class="fan-sub">.spv</text>
+                                    <text x="394" y="528" class="fan-sub">spirv · vulkan1.3</text>
+                                </g>
+                            </svg>
+                            <div class="panel">
+                                <div class="panel-head">src/sha.mach · the target's extensions are comptime facts</div>
 <pre class="code"><code data-mach>$if ($mach.build.arch == $mach.arch.x86_64) {
     $if ($mach.build.ext.sha == 1) {
         use impl: app.sha.hw;
@@ -449,128 +451,129 @@ env  = "vulkan1.3"</code></pre>
 $or {
     use impl: app.sha.portable;
 }</code></pre>
+                            </div>
+                            <p class="note">
+                                <code>$if</code> gates compose code per target. The branch a
+                                target does not select is dropped before it is
+                                type-checked, so a portable fallback and a hardware path
+                                share one module.
+                            </p>
                         </div>
-                        <p class="note">
-                            <code>$if</code> gates compose code per target. The branch a
-                            target does not select is dropped before it is
-                            type-checked, so a portable fallback and a hardware path
-                            share one module.
-                        </p>
                     </div>
-                </div>
-                <dl class="panel axes">
-                    <dt>arch</dt>
-                    <dd><span>x86_64</span><span>aarch64</span><span>riscv64</span><span>riscv32</span><span>spirv</span><span>wasm32</span></dd>
-                    <dt>sys</dt>
-                    <dd><span>linux</span><span>darwin</span><span>windows</span><span>freestanding</span><span>uefi</span><span>wasi</span><span>vulkan</span><span>opencl</span></dd>
-                    <dt>abi</dt>
-                    <dd><span>sysv64</span><span>win64</span><span>aapcs64</span><span>darwinpcs</span><span>aapcs64win</span><span>arm64ec</span><span>lp64</span><span>lp64f</span><span>lp64d</span><span>ilp32</span><span>ilp32f</span><span>ilp32d</span><span>ilp32e</span><span>shader</span><span>kernel</span><span>basic</span></dd>
-                    <dt>format</dt>
-                    <dd><span>elf</span><span>coff</span><span>macho</span><span>flat</span><span>spirv</span><span>wasm</span></dd>
-                    <dt>isa and ext</dt>
-                    <dd><span>x86-64-v2</span><span>x86-64-v3</span><span>x86-64-v4</span><span>sha</span><span>avx2</span><span>avx512f</span><span>…</span><span>sha2</span><span>m a f d c</span><span>zicsr</span><span>zifencei</span><span>zkt</span></dd>
-                    <dt>env</dt>
-                    <dd><span>gnu</span><span>macos</span><span>msvc</span><span>vulkan1.0</span><span>vulkan1.1</span><span>vulkan1.2</span><span>vulkan1.3</span><span>preview1</span></dd>
-                </dl>
-                <p class="note">
-                    x86_64 linux is the primary host. aarch64 linux runs natively in
-                    CI, riscv64 linux self-hosts under qemu, darwin self-hosts on both
-                    architectures, and windows is a cross-compilation target.
-                    <code>mach info targets</code> lists every target your binary can
-                    build.
-                </p>
-            </section>
+                    <dl class="panel axes">
+                        <dt>arch</dt>
+                        <dd><span>x86_64</span><span>aarch64</span><span>riscv64</span><span>riscv32</span><span>spirv</span><span>wasm32</span></dd>
+                        <dt>sys</dt>
+                        <dd><span>linux</span><span>darwin</span><span>windows</span><span>freestanding</span><span>uefi</span><span>wasi</span><span>vulkan</span><span>opencl</span></dd>
+                        <dt>abi</dt>
+                        <dd><span>sysv64</span><span>win64</span><span>aapcs64</span><span>darwinpcs</span><span>aapcs64win</span><span>arm64ec</span><span>lp64</span><span>lp64f</span><span>lp64d</span><span>ilp32</span><span>ilp32f</span><span>ilp32d</span><span>ilp32e</span><span>shader</span><span>kernel</span><span>basic</span></dd>
+                        <dt>format</dt>
+                        <dd><span>elf</span><span>coff</span><span>macho</span><span>flat</span><span>spirv</span><span>wasm</span></dd>
+                        <dt>isa and ext</dt>
+                        <dd><span>x86-64-v2</span><span>x86-64-v3</span><span>x86-64-v4</span><span>sha</span><span>avx2</span><span>avx512f</span><span>…</span><span>sha2</span><span>m a f d c</span><span>zicsr</span><span>zifencei</span><span>zkt</span></dd>
+                        <dt>env</dt>
+                        <dd><span>gnu</span><span>macos</span><span>msvc</span><span>vulkan1.0</span><span>vulkan1.1</span><span>vulkan1.2</span><span>vulkan1.3</span><span>preview1</span></dd>
+                    </dl>
+                    <p class="note">
+                        x86_64 linux is the primary host. aarch64 linux runs natively in
+                        CI, riscv64 linux self-hosts under qemu, darwin self-hosts on both
+                        architectures, and windows is a cross-compilation target.
+                        <code>mach info targets</code> lists every target your binary can
+                        build.
+                    </p>
+                </section>
 
-            <section class="section section-rule wrap" aria-labelledby="self-title">
-                <div class="split">
-                    <div class="section-head">
-                        <p class="label">self-hosted</p>
-                        <h2 id="self-title">Written in Mach.</h2>
-                        <p class="prose">
-                            The compiler, code generators and linker are Mach all the
-                            way through, with no external dependencies. The language
-                            is proven on the hardest program it will ever build:
-                            itself.
-                        </p>
+                <section class="section section-rule wrap" aria-labelledby="self-title">
+                    <div class="split">
+                        <div class="section-head">
+                            <p class="label">self-hosted</p>
+                            <h2 id="self-title">Written in Mach.</h2>
+                            <p class="prose">
+                                The compiler, code generators and linker are Mach all the
+                                way through, with no external dependencies. The language
+                                is proven on the hardest program it will ever build:
+                                itself.
+                            </p>
+                        </div>
+                        <div class="bootstrap">
+                            <ol class="stages">
+                                <li><b>mach</b><span>last release</span></li>
+                                <li><b>stage 1</b></li>
+                                <li class="is-hot"><b>stage 2</b></li>
+                                <li class="is-hot"><b>stage 3</b></li>
+                            </ol>
+                            <p class="fixpoint">stage 2 ≡ stage 3 · fixpoint</p>
+                            <p class="note">
+                                Each generation compiles the next from the same source.
+                                When two in a row come out the same, the compiler has
+                                reproduced itself.
+                            </p>
+                        </div>
                     </div>
-                    <div class="bootstrap">
-                        <ol class="stages">
-                            <li><b>mach</b><span>last release</span></li>
-                            <li><b>stage 1</b></li>
-                            <li class="is-hot"><b>stage 2</b></li>
-                            <li class="is-hot"><b>stage 3</b></li>
-                        </ol>
-                        <p class="fixpoint">stage 2 ≡ stage 3 · fixpoint</p>
-                        <p class="note">
-                            Each generation compiles the next from the same source.
-                            When two in a row come out the same, the compiler has
-                            reproduced itself.
-                        </p>
-                    </div>
-                </div>
-            </section>
+                </section>
 
-            <section class="section section-rule wrap" id="start" aria-labelledby="start-title">
-                <div class="split split-even">
-                    <div class="section-head">
-                        <p class="label">start</p>
-                        <h2 id="start-title">Getting started</h2>
-                        <ol class="steps">
-                            <li>
-                                <div class="step-head">
-                                    <span class="note">install</span>
-                                    <div class="install-os" role="group" aria-label="Select your operating system">
-                                        <button type="button" class="install-os-btn" data-os="linux" aria-pressed="false">linux</button>
-                                        <button type="button" class="install-os-btn" data-os="macos" aria-pressed="false">macos</button>
-                                        <button type="button" class="install-os-btn" data-os="windows" aria-pressed="false">windows</button>
+                <section class="section section-rule wrap" id="start" aria-labelledby="start-title">
+                    <div class="split split-even">
+                        <div class="section-head">
+                            <p class="label">start</p>
+                            <h2 id="start-title">Getting started</h2>
+                            <ol class="steps">
+                                <li>
+                                    <div class="step-head">
+                                        <span class="note">install</span>
+                                        <div class="install-os" role="group" aria-label="Select your operating system">
+                                            <button type="button" class="install-os-btn" data-os="linux" aria-pressed="false">linux</button>
+                                            <button type="button" class="install-os-btn" data-os="macos" aria-pressed="false">macos</button>
+                                            <button type="button" class="install-os-btn" data-os="windows" aria-pressed="false">windows</button>
+                                        </div>
                                     </div>
-                                </div>
-                                <div class="step-body">
-                                    <div class="install-panel os-only" data-os="linux"><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>curl -fsSL https://machlang.org/install.sh | sh</code></div></div>
-                                    <div class="install-panel os-only" data-os="macos"><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>curl -fsSL https://machlang.org/install.sh | sh</code></div></div>
-                                    <div class="install-panel os-only" data-os="windows"><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>irm https://machlang.org/install.ps1 | iex</code></div></div>
-                                </div>
-                            </li>
-                            <li>
-                                <span class="note">create a project and step into it</span>
-                                <div class="step-body">
-                                    <div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach init hello</code></div>
-                                    <div class="cmd cmd-static"><span class="prompt">&gt;</span><code>cd hello</code></div>
-                                </div>
-                            </li>
-                            <li><span class="note">build it</span><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach build .</code></div></li>
-                            <li><span class="note">run it</span><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach run .</code></div></li>
-                        </ol>
-                    </div>
-                    <div class="start-code">
-                        <div class="panel">
-                            <div class="panel-head">hello/src/bin/main.mach</div>
-                            <pre class="code"><code data-src="examples/hello.mach"></code></pre>
-                            <noscript><a class="note" href="examples/hello.mach">view hello.mach</a></noscript>
+                                    <div class="step-body">
+                                        <div class="install-panel os-only" data-os="linux"><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>curl -fsSL https://machlang.org/install.sh | sh</code></div></div>
+                                        <div class="install-panel os-only" data-os="macos"><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>curl -fsSL https://machlang.org/install.sh | sh</code></div></div>
+                                        <div class="install-panel os-only" data-os="windows"><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>irm https://machlang.org/install.ps1 | iex</code></div></div>
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="note">create a project and step into it</span>
+                                    <div class="step-body">
+                                        <div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach init hello</code></div>
+                                        <div class="cmd cmd-static"><span class="prompt">&gt;</span><code>cd hello</code></div>
+                                    </div>
+                                </li>
+                                <li><span class="note">build it</span><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach build .</code></div></li>
+                                <li><span class="note">run it</span><div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach run .</code></div></li>
+                            </ol>
                         </div>
-                        <p class="note">
-                            Next: the <a href="docs/">documentation</a>, or start from
-                            <a href="https://github.com/briar-systems/mach-sieve" target="_blank">mach-sieve</a>.
-                        </p>
+                        <div class="start-code">
+                            <div class="panel">
+                                <div class="panel-head">hello/src/bin/main.mach</div>
+                                <pre class="code"><code data-src="examples/hello.mach"></code></pre>
+                                <noscript><a class="note" href="examples/hello.mach">view hello.mach</a></noscript>
+                            </div>
+                            <p class="note">
+                                Next: the <a href="docs/">documentation</a>, or start from
+                                <a href="https://github.com/briar-systems/mach-sieve" target="_blank">mach-sieve</a>.
+                            </p>
+                        </div>
                     </div>
-                </div>
-            </section>
-        </main>
+                </section>
+            </main>
 
-        <footer class="bar">
-            <div class="wrap bar-inner">
-                <span class="bar-brand"><svg class="mark" aria-hidden="true"><use href="#mark" /></svg>mach<span class="badge-version"></span></span>
-                <span class="bar-links">
-                    <a href="docs/">docs</a>
-                    <a href="playground/">playground</a>
-                    <a href="ecosystem/">ecosystem</a>
-                    <a href="https://github.com/briar-systems/mach" target="_blank">github</a>
-                    <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank">discord</a>
-                    <a href="https://github.com/briar-systems/mach/releases" target="_blank">releases</a>
-                </span>
-                <span>&copy; 2026 Briar Systems LLC · MIT License</span>
-            </div>
-        </footer>
+            <footer class="bar">
+                <div class="wrap bar-inner">
+                    <span class="bar-brand"><svg class="mark" aria-hidden="true"><use href="#mark" /></svg>mach<span class="badge-version"></span></span>
+                    <span class="bar-links">
+                        <a href="docs/">docs</a>
+                        <a href="playground/">playground</a>
+                        <a href="ecosystem/">ecosystem</a>
+                        <a href="https://github.com/briar-systems/mach" target="_blank">github</a>
+                        <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank">discord</a>
+                        <a href="https://github.com/briar-systems/mach/releases" target="_blank">releases</a>
+                    </span>
+                    <span>&copy; 2026 Briar Systems LLC · MIT License</span>
+                </div>
+            </footer>
+        </div>
 
         <script src="assets/version.js" defer></script>
         <script src="assets/highlight.js" defer></script>

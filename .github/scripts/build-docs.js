@@ -228,7 +228,7 @@ function page(at, guide, group, entry, prev, next) {
   const plain = entry.lead.replace(/`/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*/g, "");
   // this page in another release, or that release's first page when it has none
   const there = (other) => (other === latest ? docs : docs + minor(other.version) + "/") + (other.slugs.has(entry.slug) ? entry.slug : "index") + ".html";
-  const menu = guides.map((other) => '        <a href="' + there(other) + '"' + (other === guide ? ' aria-current="true"' : "") + ">v" + other.version + (other === latest ? " <span>latest</span>" : "") + "</a>").join("\n");
+  const menu = guides.map((other) => '            <a href="' + there(other) + '"' + (other === guide ? ' aria-current="true"' : "") + ">v" + other.version + (other === latest ? " <span>latest</span>" : "") + "</a>").join("\n");
   const stale = guide === latest ? "" : '      <div class="callout version-note"><p>This is the guide for Mach ' + guide.version + '. <a href="' + there(latest) + '">The latest is ' + latest.version + ".</a></p></div>\n";
   // one address stands for a page: the newest release's, wherever it exists
   const canonical = latest.slugs.has(entry.slug) ? '\n  <link rel="canonical" href="' + SITE + "/docs/" + entry.slug + '.html">' : "";
@@ -241,38 +241,49 @@ function page(at, guide, group, entry, prev, next) {
   <meta name="description" content="${esc(plain)}">${canonical}
   <link rel="icon" type="image/svg+xml" href="${site}assets/mach-tile.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="${site}assets/mach_32.png">
+  <link rel="stylesheet" href="${site}nav.css">
   <link rel="stylesheet" href="${docs}docs.css">
   <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
   <link rel="alternate" type="text/plain" href="/llms-full.txt" title="llms-full.txt">
 </head>
 <body>
 
-  <header class="topbar">
-    <button class="menu-toggle" aria-label="Toggle navigation"><span></span></button>
-    <a class="brand" href="index.html">
-      <img src="${site}assets/mach.svg" alt="" width="22" height="22">
-      <span>mach</span><span class="brand-docs">docs</span>
-    </a>
-    <details class="version-menu">
-      <summary class="badge" aria-label="The release this guide describes">v${guide.version}</summary>
-      <div class="version-list">
+  <nav class="nav">
+    <div class="nav-inner">
+      <a href="${site}index.html" class="brand">
+        <img class="mark" src="${site}assets/mach.svg" alt="" width="18" height="18">
+        <span>mach</span>
+      </a>
+      <div class="nav-tools">
+        <button class="menu-toggle" aria-label="Toggle navigation"><span></span></button>
+        <details class="version-menu">
+          <summary class="badge" aria-label="The release this guide describes">v${guide.version}</summary>
+          <div class="version-list">
 ${menu}
+          </div>
+        </details>
+        <button class="search-trigger" aria-label="Search the docs">
+          <span class="st-text">Search</span><span class="kbd">Ctrl K</span>
+        </button>
       </div>
-    </details>
-    <div class="topbar-spacer"></div>
-    <button class="search-trigger" aria-label="Search the docs">
-      <span class="st-text">Search</span><span class="kbd">Ctrl K</span>
-    </button>
-    <div class="topbar-actions">
-      <a href="${site}index.html">Home</a>
-      <a href="${site}playground/">Playground</a>
-      <a href="${site}ecosystem/">Ecosystem</a>
-      <a href="${REPO}/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
-      <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank" rel="noopener" class="topbar-icon" aria-label="Mach on Discord" title="Discord"><svg aria-hidden="true"><use href="${icons}#discord" /></svg></a>
-      <a href="${REPO}" target="_blank" rel="noopener" class="topbar-icon" aria-label="Mach on GitHub" title="GitHub"><svg aria-hidden="true"><use href="${icons}#github" /></svg></a>
+      <div class="nav-links">
+        <a href="${docs}index.html" aria-current="page">docs</a>
+        <a href="${site}playground/">playground</a>
+        <a href="${site}ecosystem/">ecosystem</a>
+        <a href="${REPO}/blob/main/CHANGELOG.md" target="_blank" rel="noopener" class="nav-extra">changelog</a>
+        <div class="nav-icons">
+          <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank" rel="noopener" class="nav-icon" aria-label="Mach on Discord" title="Discord">
+            <svg aria-hidden="true"><use href="${icons}#discord" /></svg>
+          </a>
+          <a href="${REPO}" target="_blank" rel="noopener" class="nav-icon" aria-label="Mach on GitHub" title="GitHub">
+            <svg aria-hidden="true"><use href="${icons}#github" /></svg>
+          </a>
+        </div>
+      </div>
     </div>
-  </header>
+  </nav>
 
+  <div class="page" tabindex="-1" autofocus>
   <div class="docs-layout">
     <aside class="sidebar">
       <nav>
@@ -307,6 +318,7 @@ ${toc}
       <span>&copy; 2026 Briar Systems LLC · MIT License</span>
     </div>
   </footer>
+  </div>
 
   <div class="palette" aria-hidden="true">
     <div class="palette-box" role="dialog" aria-label="Search the docs">

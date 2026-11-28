@@ -15,6 +15,7 @@
             rel="stylesheet"
             href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap"
         />
+        <link rel="stylesheet" href="/nav.css" />
         <link rel="stylesheet" href="/style.css" />
     </head>
     <body>
@@ -34,7 +35,7 @@
         </svg>
 
         <nav class="nav">
-            <div class="wrap nav-inner">
+            <div class="nav-inner">
                 <a href="/" class="brand">
                     <svg class="mark" aria-hidden="true"><use href="#mark" /></svg>
                     <span>mach</span>
@@ -56,31 +57,33 @@
             </div>
         </nav>
 
-        <main>
-            <section class="section wrap" aria-labelledby="missing-title">
-                <div class="section-head">
-                    <p class="label">404</p>
-                    <h1 id="missing-title">Nothing here.</h1>
-                </div>
-                <p class="prose">
-                    This page does not exist. Start from the <a href="/">home page</a>, the
-                    <a href="/docs/">docs</a>, the <a href="/playground/">playground</a> or the <a href="/ecosystem/">ecosystem</a>.
-                </p>
-            </section>
-        </main>
+        <div class="page" tabindex="-1" autofocus>
+            <main>
+                <section class="section wrap" aria-labelledby="missing-title">
+                    <div class="section-head">
+                        <p class="label">404</p>
+                        <h1 id="missing-title">Nothing here.</h1>
+                    </div>
+                    <p class="prose">
+                        This page does not exist. Start from the <a href="/">home page</a>, the
+                        <a href="/docs/">docs</a>, the <a href="/playground/">playground</a> or the <a href="/ecosystem/">ecosystem</a>.
+                    </p>
+                </section>
+            </main>
 
-        <footer class="bar">
-            <div class="wrap bar-inner">
-                <span class="bar-brand"><svg class="mark" aria-hidden="true"><use href="#mark" /></svg>mach</span>
-                <span class="bar-links">
-                    <a href="/docs/">docs</a>
-                    <a href="/playground/">playground</a>
-                    <a href="/ecosystem/">ecosystem</a>
-                    <a href="https://github.com/briar-systems/mach" target="_blank">github</a>
-                    <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank">discord</a>
-                </span>
-                <span>&copy; 2026 Briar Systems LLC · MIT License</span>
-            </div>
-        </footer>
+            <footer class="bar">
+                <div class="wrap bar-inner">
+                    <span class="bar-brand"><svg class="mark" aria-hidden="true"><use href="#mark" /></svg>mach</span>
+                    <span class="bar-links">
+                        <a href="/docs/">docs</a>
+                        <a href="/playground/">playground</a>
+                        <a href="/ecosystem/">ecosystem</a>
+                        <a href="https://github.com/briar-systems/mach" target="_blank">github</a>
+                        <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank">discord</a>
+                    </span>
+                    <span>&copy; 2026 Briar Systems LLC · MIT License</span>
+                </div>
+            </footer>
+        </div>
     </body>
 </html>
