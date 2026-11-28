@@ -4,10 +4,11 @@
 // mach-ecosystem listing read from a file on every request, so a test can
 // merge an entry by rewriting it, and POST /graphql answers repository
 // metadata for the aliases the query names. under /mach/api and /mach/raw it
-// answers mach's tags, whose newest release is MACH_TAG, and doc/language at
-// that tag from test/stub/language/. POST /mach/tags/<tag> tags a release, so a
-// test can make one appear while the server runs. every route but the listing
-// requires the bearer token given.
+// answers mach's latest release, MACH_TAG, published long ago, and
+// doc/language at its tag from test/stub/language/. POST /mach/releases/<tag>
+// publishes a release now and makes it the latest, so a test can make one
+// appear while the server runs. every route but the listing requires the
+// bearer token given.
 // usage: node test/stub/github.js <port> <token> <listing.json>
 // it logs one line per request to stdout, so a test can count the calls.
 "use strict";
@@ -17,10 +18,10 @@ const http = require("node:http");
 const path = require("node:path");
 
 const MACH_TAG = "v6.10.0";
-// newest by version, not by name or order, and never a prerelease or a partial one
-const MACH_TAGS = ["v6.9.1", MACH_TAG, "v6.10.0-rc.1", "v6.2.10", "v7", "v10.0", "nightly"];
+// the release github marks as the latest, and when it was published
+let latest = { tag_name: MACH_TAG, published_at: "2026-09-28T05:48:18Z" };
 const LANGUAGE = path.join(__dirname, "language");
-// the tags doc/language is served at: MACH_TAG and every release tagged since
+// the tags doc/language is served at: MACH_TAG and every release published since
 const RELEASED = new Set([MACH_TAG]);
 
 const REPOS = {
@@ -44,11 +45,11 @@ function repository(owner, name) {
   };
 }
 
-// mach's tags, doc/language's listing and its files, or null for anything else
+// mach's latest release, doc/language's listing and its files, or null for anything else
 function mach(url) {
   const json = (value) => ({ type: "application/json", body: JSON.stringify(value) });
-  if (url === "/mach/api/git/matching-refs/tags/v") {
-    return json(MACH_TAGS.map((t) => ({ ref: `refs/tags/${t}`, object: { type: "commit" } })));
+  if (url === "/mach/api/releases/latest") {
+    return json({ ...latest, name: latest.tag_name, draft: false, prerelease: false, assets: [] });
   }
   const listed = /^\/mach\/api\/contents\/doc\/language\?ref=(.+)$/.exec(url);
   if (listed && RELEASED.has(listed[1])) {
@@ -82,13 +83,13 @@ function main() {
           res.end('{"message":"Bad credentials"}');
           return;
         }
-        const tagged = /^\/mach\/tags\/(v\d+\.\d+\.\d+)$/.exec(req.url);
+        const published = /^\/mach\/releases\/(v\d+\.\d+\.\d+)$/.exec(req.url);
         if (req.method === "POST") {
-          if (tagged) {
-            MACH_TAGS.push(tagged[1]);
-            RELEASED.add(tagged[1]);
+          if (published) {
+            latest = { tag_name: published[1], published_at: new Date().toISOString().replace(/\.\d+Z$/, "Z") };
+            RELEASED.add(published[1]);
           }
-          res.writeHead(tagged ? 204 : 404);
+          res.writeHead(published ? 204 : 404);
           res.end();
           return;
         }

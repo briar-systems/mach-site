@@ -185,7 +185,7 @@ fun variable(name: str, output: *u8, found: *view.View) bool {
     ret true;
 }
 
-# reads what the image's docs hold and where a rebuild is asked for
+# reads what the image was built on and where a rebuild is asked for
 fun deploy_start(site: *Site) res[lifecycle.CallbackStatus, view.View] {
     var settings: deploy.Settings;
     if (!setting(site, "deploy.api_url", ?site.deploy_url[0], ?settings.api_url)

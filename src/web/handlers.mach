@@ -308,7 +308,7 @@ pub fun catalog(ctx: ptr, request_context: *context.Context, slot: *ptr) handler
 }
 
 # the mach release the llms files are served for, and how long ago the
-# newest release was last confirmed to be that one
+# latest release was last confirmed to be that one
 fun put_llms_health(b: *text.Buf, refresher: *llms_refresh.Refresher) {
     var lease: hedge_task.Lease;
     if (!llms_refresh.read(refresher, ?lease)) {
@@ -333,7 +333,7 @@ fun put_llms_health(b: *text.Buf, refresher: *llms_refresh.Refresher) {
 }
 
 # GET /healthz: the process is serving, how old the catalog is, which release
-# the llms files are for, and the newest release the image's docs hold
+# the llms files are for, and the mach release the image was built on
 pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.Result {
     @slot = nil;
     val state: *State = ctx::*State;
@@ -365,7 +365,7 @@ pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.
         }
         or { text.put_str(?b, "catalog_generated none\n"); }
         text.put(?b, llms_health);
-        text.put_str(?b, "docs_version ");
+        text.put_str(?b, "mach_version ");
         text.put(?b, deploy.built(state.deployer));
         text.put_byte(?b, '\n');
         if (pass == 0 && !arena_text(request_context, ?b)) {

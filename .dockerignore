@@ -3,6 +3,7 @@
 dep
 out
 test
+!test/playground.test.js
 node_modules
 # the playground's compiler and libraries are fetched and packed in the image,
 # so a local build of either never goes in

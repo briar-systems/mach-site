@@ -52,8 +52,8 @@ jobs:
       - name: Run the highlighter tests
         run: node --test test/highlight.test.js
 
-  # the examples are built by the compiler the image ships: the release the
-  # Dockerfile pins, built for wasi
+  # the examples are built by the compiler the image ships: mach's latest
+  # release, built for wasi
   playground:
     runs-on: ubuntu-latest
     steps:
@@ -64,9 +64,9 @@ jobs:
       - name: Fetch the playground's compiler
         run: |
           set -eu
-          version=$(sed -n 's/^ARG MACH_VERSION=//p' Dockerfile)
-          sum=$(sed -n 's/^ARG MACH_WASM_SHA256=//p' Dockerfile)
-          sh .github/scripts/fetch-compiler.sh "$version" wasm32-wasi "$sum" out/wasm
+          mkdir -p out
+          curl -fsSL --retry 3 -o out/SHA256SUMS https://github.com/briar-systems/mach/releases/latest/download/SHA256SUMS
+          sh .github/scripts/fetch-compiler.sh out/SHA256SUMS wasm32-wasi out/wasm
           cp out/wasm/mach.wasm public/playground/mach.wasm
 
       - name: Pack the libraries the playground's compiler builds against
@@ -114,9 +114,10 @@ jobs:
           tag=$(gh release view -R briar-systems/mach --json tagName --jq .tagName)
           MACH_VERSION=${tag#v} node .github/scripts/check-links.js
 
-  # the image railway builds: its formatting, its tests, its build, every file
-  # it serves, the catalog and the llms files, the rebuild it asks railway for,
-  # then a SIGTERM that must drain and exit 0
+  # the image railway builds, whose build runs the server's tests and the
+  # playground's: its formatting, every file it serves, the catalog and the
+  # llms files, the rebuild it asks railway for, then a SIGTERM that must drain
+  # and exit 0
   container:
     runs-on: ubuntu-latest
     steps:
@@ -126,9 +127,6 @@ jobs:
         run: |
           docker build --target build -t site-build .
           docker run --rm site-build mach fmt --check .
-
-      - name: Run the server's tests
-        run: docker run --rm site-build mach test . --timeout 5m
 
       - name: Build the server image
         run: docker build -t site .
@@ -155,12 +153,16 @@ jobs:
               -e 's|^raw_url = .*|raw_url = "http://127.0.0.1:18212/mach/raw"|' \
               -e 's|^api_url = "https://backboard.*|api_url = "http://127.0.0.1:18213/graphql"|' \
               hedge.toml > out/stub.toml
-          # the same, as railway runs it, with docs older than the release the
-          # stub answers and mach's tags read every second, so a release tagged
-          # during the test is noticed within it
-          sed -e 's|^built = .*|built = "built.json"|' -e 's|^period_seconds = .*|period_seconds = 1|' \
-              out/stub.toml > out/railway.toml
-          echo '["6.9.0"]' > out/built.json
+          # the same, as railway runs it, on an image built just now on a release
+          # older than the one the stub answers, with mach's latest release read
+          # every second, so one published during the test is noticed within it
+          sed -e 's|^period_seconds = .*|period_seconds = 1|' out/stub.toml > out/railway.toml
+          printf '{"release":"6.9.0","at":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > out/built.json
+          # the release the image itself was built on
+          image=$(docker create site)
+          docker cp "$image:/srv/site/built.json" out/image-built.json
+          docker rm "$image" > /dev/null
+          built=$(node -p 'require("./out/image-built.json").release')
           toml=out/stub.toml
           railway=
           # the first argument, when given, is the snapshot path the volume keeps
@@ -170,7 +172,6 @@ jobs:
               -e RAILWAY_REDEPLOY_TOKEN=test-railway $railway \
               ${1:+-e ECOSYSTEM_SNAPSHOT_PATH="$1"} \
               -v "$PWD/$toml:/srv/site/stub.toml:ro" -v "$PWD/out/volume:/data" \
-              -v "$PWD/out/built.json:/srv/site/built.json:ro" \
               site /srv/site/stub.toml
           }
           up() {
@@ -189,7 +190,7 @@ jobs:
           up
           SITE_URL=http://127.0.0.1:8080 node --test test/serve.test.js
           SITE_URL=http://127.0.0.1:8080 STUB_PORT=18212 STUB_TOKEN=test-token \
-            WEBHOOK_SECRET=test-secret node --test test/catalog.test.js
+            WEBHOOK_SECRET=test-secret MACH_BUILT="$built" node --test test/catalog.test.js
           stop "$cid"
           # the stub is gone with its test, so github is unreachable: a restart
           # serves the catalog kept on the volume and reports its age
@@ -203,17 +204,16 @@ jobs:
           # and no llms files until github answers
           cid=$(serve)
           up
-          built=$(node -p 'require("./public/docs/versions.json")[0]')
-          test "$(curl -sS http://127.0.0.1:8080/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\ndocs_version %s' "$built")"
+          test "$(curl -sS http://127.0.0.1:8080/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\nmach_version %s' "$built")"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ecosystem.json)" = 503
           for f in llms.txt llms-full.txt; do
             test "$(curl -s -o /dev/null -w '%{http_code} %header{retry-after}' http://127.0.0.1:8080/$f)" = "503 60"
           done
           stop "$cid"
           # with github's stub up from the start, the first refresh serves
-          # mach's newest release. started as railway starts it, the server
-          # asks railway's stub for nothing while that release is the only one
-          # newer than its docs, and for one rebuild once another is tagged
+          # mach's latest release. started as railway starts it, the server
+          # asks railway's stub for nothing while that release was out before
+          # its image was built, and for one rebuild once another is published
           node test/stub/github.js 18212 test-token test/stub/entries.json > out/stub.log &
           stub=$!
           node test/stub/railway.js 18213 test-railway > out/railway.log &
@@ -223,7 +223,7 @@ jobs:
             sleep 0.2
           done
           toml=out/railway.toml
-          railway="-e RAILWAY_SERVICE_ID=svc-1 -e RAILWAY_ENVIRONMENT_ID=env-1"
+          railway="-e RAILWAY_SERVICE_ID=svc-1 -e RAILWAY_ENVIRONMENT_ID=env-1 -v $PWD/out/built.json:/srv/site/built.json:ro"
           cid=$(serve)
           up
           SITE_URL=http://127.0.0.1:8080 node --test test/llms.test.js

@@ -1,23 +1,26 @@
 #!/bin/sh
-# fetches one archive of a mach release and unpacks it into a directory. the
-# archive must hash to the sha256 given, and the release's SHA256SUMS must list
-# it under that same sum, or nothing is unpacked.
-# usage: fetch-compiler.sh <version> <platform> <sha256> <dir>
-#   fetch-compiler.sh 7.3.0 wasm32-wasi 5ab1... out/wasm
+# fetches one archive of the mach release a SHA256SUMS belongs to and unpacks
+# it into a directory, beside a `version` file naming the release. the list
+# names the release and the archive's sha256, and an archive that does not
+# hash to it is not unpacked.
+# usage: fetch-compiler.sh <SHA256SUMS> <platform> <dir>
+#   curl -fsSLO https://github.com/briar-systems/mach/releases/latest/download/SHA256SUMS
+#   fetch-compiler.sh SHA256SUMS wasm32-wasi out/wasm
 set -eu
 
-version=$1
+sums=$1
 platform=$2
-sum=$3
-dir=$4
+dir=$3
 
-archive="mach-$version-$platform.tar.gz"
-base="https://github.com/briar-systems/mach/releases/download/v$version"
+line=$(grep -E "^[0-9a-f]{64}  mach-[0-9]+\.[0-9]+\.[0-9]+-$platform\.tar\.gz\$" "$sums")
+sum=${line%% *}
+archive=${line##* }
+version=${archive#mach-}
+version=${version%"-$platform.tar.gz"}
 
 mkdir -p "$dir"
 cd "$dir"
-curl -fsSLO --retry 3 "$base/$archive"
-curl -fsSLO --retry 3 "$base/SHA256SUMS"
-grep -qx "$sum  $archive" SHA256SUMS
+curl -fsSLO --retry 3 "https://github.com/briar-systems/mach/releases/download/v$version/$archive"
 echo "$sum  $archive" | sha256sum -c -
 tar -xzf "$archive"
+printf '%s\n' "$version" > version
