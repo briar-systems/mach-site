@@ -4,8 +4,10 @@
 // in prose, outside code. @MACH_VERSION@ is read as MACH_VERSION from the
 // environment, which a file carrying it needs. machlang.org urls resolve against
 // this checkout, fragments included, and a path hedge.toml routes to the
-// application counts as served. every other url must answer 2xx over http after
-// redirects. exits 1 on any failure.
+// application counts as served. a file or a directory of a github repository
+// at a ref is looked up in one listing of that ref's tree, since github
+// throttles a burst of page fetches. every other url must answer 2xx over http
+// after redirects. exits 1 on any failure.
 "use strict";
 
 const fs = require("node:fs");
@@ -108,6 +110,50 @@ async function checkRemote(url) {
   return last;
 }
 
+// the repository, ref and path a github.com link to a file or a directory
+// names, or null for any other url. a ref is read as one path segment
+function repoPath(url) {
+  const m = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(?:blob|tree)\/([^/]+)\/(.+)$/.exec(url);
+  if (!m) { return null; }
+  return { owner: m[1], repo: m[2], ref: m[3], path: decodeURIComponent(m[4]).replace(/\/+$/, "") };
+}
+
+// every path in a repository at a ref, or null when github's listing is
+// refused or cut short, which leaves its links to be fetched
+async function listTree(at) {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  const headers = { "User-Agent": "machlang.org link check", Accept: "application/vnd.github+json" };
+  if (token) { headers.Authorization = `Bearer ${token}`; }
+  for (let i = 0; i < ATTEMPTS; i++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch(`https://api.github.com/repos/${at.owner}/${at.repo}/git/trees/${encodeURIComponent(at.ref)}?recursive=1`, { signal: ctl.signal, headers });
+      if (res.ok) {
+        const listing = await res.json();
+        return listing.truncated ? null : new Set(listing.tree.map((entry) => entry.path));
+      }
+      await res.body?.cancel();
+      if (res.status < 500 && res.status !== 429) { return null; }
+    } catch (e) {
+      // retried below
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+  }
+  return null;
+}
+
+const trees = new Map();
+async function checkRepoPath(at, url) {
+  const key = `${at.owner}/${at.repo}@${at.ref}`;
+  if (!trees.has(key)) { trees.set(key, listTree(at)); }
+  const paths = await trees.get(key);
+  if (!paths) { return checkRemote(url); }
+  return paths.has(at.path) ? null : `no ${at.path} in ${key}`;
+}
+
 async function check(root, urls) {
   const failures = [];
   const queue = [...urls];
@@ -128,7 +174,8 @@ async function check(root, urls) {
       } else {
         // fragments do not reach the server, so one request covers every anchor on a page
         const key = url.href.replace(/#.*$/, "");
-        if (!remote.has(key)) { remote.set(key, checkRemote(key)); }
+        const at = repoPath(key);
+        if (!remote.has(key)) { remote.set(key, at ? checkRepoPath(at, key) : checkRemote(key)); }
         why = await remote.get(key);
       }
       if (why) { failures.push({ url: u, why }); }
@@ -165,4 +212,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { links, localFile, checkLocal };
+module.exports = { links, localFile, checkLocal, repoPath };
