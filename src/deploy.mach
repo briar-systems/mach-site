@@ -1,17 +1,16 @@
 # the rebuild a new mach release asks the platform for
 #
-# the docs pages are built into the image from the guide of every mach release,
-# so a release tagged after the image was built is missing from them until the
-# image is built again. the llms refresh learns mach's newest release on every
-# run, and when that release is newer than the newest the image's docs hold, it
-# asks railway to deploy the service again through this module. the build
-# fetches mach's tags, so the new image holds the new release.
+# the image is built on mach's latest release: its compiler builds the server,
+# the same release built for wasi is the playground's, and the docs pages hold
+# the guide of every release. the llms refresh learns mach's latest release on
+# every run, and when that release is newer than the one the image was built
+# on, it asks railway to deploy the service again through this module. the
+# build takes the latest release, so the new image is built on it.
 #
-# only a release that appears while this process watches is asked for. the
-# newest release at the first look was out before the process looked, so the
-# build that made this image had it in reach: if the docs are still older, the
-# build did not bring them, and asking again would deploy without end. that
-# case is logged once and left to a person.
+# only a release published after the image's build read the latest one is
+# asked for. one published before that was in the build's reach: if the image
+# is still older, the build did not bring it, and asking again would deploy
+# without end. that case is logged once and left to a person.
 #
 # a rebuild is asked for once per release. a request that fails is logged and
 # made again on the next run, and one railway accepted is not repeated, so a
@@ -51,8 +50,10 @@ val AUTH_BYTES:    usize = 512;
 val BUILT_BYTES:   usize = 4096;
 val ARENA_BYTES:   usize = 65536;
 val VERSION_BYTES: usize = 32;
-val ID_BYTES:      usize = 64;
-val SAID_BYTES:    usize = 128;
+# a moment as github writes one, 2026-11-28T10:52:21Z
+val MOMENT_BYTES: usize = 20;
+val ID_BYTES:     usize = 64;
+val SAID_BYTES:   usize = 128;
 
 # the mutation that starts a new deployment of the service from its source
 val QUERY: str = "mutation($s:String!,$e:String!){serviceInstanceDeployV2(serviceId:$s,environmentId:$e)}";
@@ -66,13 +67,14 @@ pub rec Deployer {
     body:        [BODY_BYTES]u8;
     body_len:    usize;
     secrets:     laurel_secret.Source;
-    # the newest release the image's docs were built for
+    # the mach release the image was built on, and when its build read it
     built:      [3]u64;
     built_text: [VERSION_BYTES]u8;
     built_len:  usize;
-    # mach's newest release at this process's first look, once it has looked
-    first:  [3]u64;
-    looked: bool;
+    built_at:   [MOMENT_BYTES + 1]u8;
+    # the release last found to be out before the build, which is said once
+    passed:     [VERSION_BYTES]u8;
+    passed_len: usize;
     # the release a rebuild was last accepted for, which only the task reads
     # and writes
     asked:     [VERSION_BYTES]u8;
@@ -91,8 +93,8 @@ pub rec Deployer {
 pub rec Settings {
     # railway's graphql api
     api_url: view.View;
-    # the file build-docs.js writes: the releases the docs were built for, as a
-    # json array of versions, newest first
+    # the file the image's build writes: the mach release it was built on and
+    # when it read that release, as {"release":"7.3.1","at":"2026-11-28T10:52:21Z"}
     built: view.View;
     # the service and the environment railway runs this process as, empty off
     # the platform
@@ -133,22 +135,49 @@ fun id(value: view.View) bool {
     ret true;
 }
 
-# the newest release in the file's list, the first of its json array
-fun newest_built(deployer: *Deployer, data: *u8, len: usize) bool {
+# whether a value is a moment as github writes one: YYYY-MM-DDTHH:MM:SSZ, which
+# orders as its bytes do
+fun moment(value: view.View) bool {
+    if (value.len != MOMENT_BYTES) { ret false; }
+    val shape: str   = "dddd-dd-ddTdd:dd:ddZ";
+    var i:     usize = 0;
+    for (i < MOMENT_BYTES) {
+        val c: u8 = value.data[i]::u8;
+        if (shape[i] == 'd') {
+            if (c < '0' || c > '9') { ret false; }
+        }
+        or (c != shape[i]) { ret false; }
+        i = i + 1;
+    }
+    ret true;
+}
+
+# the string a json object holds under a name, or an empty view
+fun field_of(root: *json_value.Value, name: str) view.View {
+    val found: opt[*json_value.Value] = json_value.value_find(root, name);
+    if (sel found.none) { ret text.text(""); }
+    val value: *json_value.Value = found.some;
+    if (value.kind != json_value.STRING) { ret text.text(""); }
+    ret view.view(value.str_val::*char, value.str_len);
+}
+
+# the release and the moment the build's file holds
+fun take_built(deployer: *Deployer, data: *u8, len: usize) bool {
     fixed.reset(?deployer.heap_state);
     val parsed: res[json_value.Value, error.JsonError] = parse.parse(data, len, ?deployer.heap);
     if (sel parsed.err) { ret false; }
     var root: json_value.Value = parsed.ok;
-    if (root.kind != json_value.ARRAY || root.count == 0
-        || root.children[0].kind != json_value.STRING) { ret false; }
-    val first: view.View = view.view(root.children[0].str_val::*char, root.children[0].str_len);
-    if (!semver.parse(first, ?deployer.built[0])) { ret false; }
-    deployer.built_len = copy(?deployer.built_text[0], VERSION_BYTES, first);
+    if (root.kind != json_value.OBJECT) { ret false; }
+    val release: view.View = field_of(?root, "release");
+    val at:      view.View = field_of(?root, "at");
+    if (!semver.parse(release, ?deployer.built[0]) || !moment(at)) { ret false; }
+    deployer.built_len = copy(?deployer.built_text[0], VERSION_BYTES, release);
+    copy(?deployer.built_at[0], MOMENT_BYTES + 1, at);
     fixed.reset(?deployer.heap_state);
     ret deployer.built_len != 0;
 }
 
-# reads the releases the image's docs were built for
+# reads the release the image was built on
 fun load_built(deployer: *Deployer, at: view.View) bool {
     var path: [URL_BYTES]u8;
     if (copy(?path[0], URL_BYTES, at) == 0) { ret false; }
@@ -169,7 +198,7 @@ fun load_built(deployer: *Deployer, at: view.View) bool {
         total = total + got.ok;
     }
     filesystem.close(?file);
-    ret whole && newest_built(deployer, ?data[0], total);
+    ret whole && take_built(deployer, ?data[0], total);
 }
 
 # the request's body: the mutation with the service and the environment
@@ -187,25 +216,25 @@ fun put_body(deployer: *Deployer, settings: Settings) bool {
     ret true;
 }
 
-# reads what the image's docs hold and prepares the request
+# reads what the image was built on and prepares the request
 # ---
 # deployer: storage, live and in place until the process has stopped
 # settings: where a rebuild is asked for and what the image holds
 # secrets:  the application's secrets, which grant `railway`
-# ret:      false when the list of built releases cannot be read, or the
-#           platform names a service this module cannot ask for
+# ret:      false when the release the image was built on cannot be read, or
+#           the platform names a service this module cannot ask for
 pub fun start(deployer: *Deployer, settings: Settings, secrets: laurel_secret.Source) bool {
     if (deployer == nil) { ret false; }
-    deployer.enabled   = false;
-    deployer.looked    = false;
-    deployer.asked_len = 0;
-    deployer.said_len  = 0;
-    deployer.secrets   = secrets;
+    deployer.enabled    = false;
+    deployer.passed_len = 0;
+    deployer.asked_len  = 0;
+    deployer.said_len   = 0;
+    deployer.secrets    = secrets;
     val made: err[A.Error] = fixed.make(?deployer.heap, ?deployer.heap_state,
         ?deployer.arena[0], ARENA_BYTES);
     if (sel made.err) { ret false; }
     if (!load_built(deployer, settings.built)) {
-        print.eprintln("site: the releases the docs were built for could not be read");
+        print.eprintln("site: the mach release the image was built on could not be read");
         ret false;
     }
     if (settings.service.len == 0 && settings.environment.len == 0) {
@@ -222,35 +251,45 @@ pub fun start(deployer: *Deployer, settings: Settings, secrets: laurel_secret.So
     ret true;
 }
 
-# the newest release the image's docs were built for
+# the mach release the image was built on
 pub fun built(deployer: *Deployer) view.View {
     ret view.view((?deployer.built_text[0])::*char, deployer.built_len);
 }
 
-# takes mach's newest release at this run and says whether to ask for a
-# rebuild: when it appeared after the first look, is newer than the docs the
-# image holds, and no rebuild was accepted for it yet. the first look only
-# records what was already out
-pub fun look(deployer: *Deployer, release: view.View) bool {
+# whether a moment is after the one the image's build read the latest release at
+fun after_build(deployer: *Deployer, published: view.View) bool {
+    var i: usize = 0;
+    for (i < MOMENT_BYTES) {
+        val c: u8 = published.data[i]::u8;
+        if (c != deployer.built_at[i]) { ret c > deployer.built_at[i]; }
+        i = i + 1;
+    }
+    ret false;
+}
+
+# takes mach's latest release at this run and says whether to ask for a
+# rebuild: when it is newer than the release the image was built on, was
+# published after the build read the latest one, and no rebuild was accepted
+# for it yet
+# ---
+# deployer:  the deployer, which may be nil
+# release:   the latest release, as X.Y.Z
+# published: when it was published, as github writes a moment
+# ret:       whether to ask railway for a rebuild now
+pub fun look(deployer: *Deployer, release: view.View, published: view.View) bool {
     if (deployer == nil || !deployer.enabled) { ret false; }
     var parts: [3]u64;
-    if (!semver.parse(release, ?parts[0])) { ret false; }
-    if (!deployer.looked) {
-        deployer.looked   = true;
-        deployer.first[0] = parts[0];
-        deployer.first[1] = parts[1];
-        deployer.first[2] = parts[2];
-        if (semver.newer(?parts[0], ?deployer.built[0])) {
-            var line: [VERSION_BYTES]u8;
-            copy(?line[0], VERSION_BYTES, release);
+    if (!semver.parse(release, ?parts[0]) || !moment(published)) { ret false; }
+    if (!semver.newer(?parts[0], ?deployer.built[0]))            { ret false; }
+    if (!after_build(deployer, published)) {
+        if (!text.same(release, view.view((?deployer.passed[0])::*char, deployer.passed_len))) {
+            deployer.passed_len = copy(?deployer.passed[0], VERSION_BYTES, release);
             print.eprintlnf(
-                "site: mach {} was out before this deployment looked and its docs hold {}, so no rebuild is asked for",
-                (?line[0])::*u8, (?deployer.built_text[0])::*u8);
+                "site: mach {} was out before this image was built and the image is built on {}, so no rebuild is asked for",
+                (?deployer.passed[0])::*u8, (?deployer.built_text[0])::*u8);
         }
         ret false;
     }
-    if (!semver.newer(?parts[0], ?deployer.first[0])
-        || !semver.newer(?parts[0], ?deployer.built[0])) { ret false; }
     ret !text.same(release, view.view((?deployer.asked[0])::*char, deployer.asked_len));
 }
 
@@ -334,7 +373,7 @@ pub fun settle(deployer: *Deployer, release: view.View, started: bool, cause: u6
         ret;
     }
     deployer.asked_len = copy(?deployer.asked[0], VERSION_BYTES, release);
-    print.printlnf("site: asked railway to rebuild for mach {}, the docs hold {}",
+    print.printlnf("site: asked railway to rebuild on mach {}, the image is built on {}",
         (?line[0])::*u8, (?deployer.built_text[0])::*u8);
 }
 
@@ -346,39 +385,54 @@ test id__only_what_is_safe_in_the_request {
     ret 0;
 }
 
-fun watching(deployer: *Deployer, built: str) {
-    deployer.enabled   = true;
-    deployer.looked    = false;
-    deployer.asked_len = 0;
+fun watching(deployer: *Deployer, built: str, at: str) {
+    deployer.enabled    = true;
+    deployer.passed_len = 0;
+    deployer.asked_len  = 0;
     semver.parse(text.text(built), ?deployer.built[0]);
     deployer.built_len = copy(?deployer.built_text[0], VERSION_BYTES, text.text(built));
+    copy(?deployer.built_at[0], MOMENT_BYTES + 1, text.text(at));
 }
 
-test look__only_a_release_that_appears_while_watching {
-    var deployer: Deployer;
-    watching(?deployer, "7.3.0");
-    if (look(?deployer, text.text("7.3.0")))    { ret 1; }
-    if (look(?deployer, text.text("7.3.0")))    { ret 2; }
-    if (look(?deployer, text.text("7.4.0-rc"))) { ret 3; }
-    if (!look(?deployer, text.text("7.3.1")))   { ret 4; }
-    if (!look(?deployer, text.text("7.10.0")))  { ret 5; }
-    deployer.asked_len = copy(?deployer.asked[0], VERSION_BYTES, text.text("7.3.1"));
-    if (look(?deployer, text.text("7.3.1")))  { ret 6; }
-    if (!look(?deployer, text.text("7.3.2"))) { ret 7; }
-    deployer.enabled = false;
-    if (look(?deployer, text.text("7.3.2"))) { ret 8; }
-    if (look(nil, text.text("7.3.2")))       { ret 9; }
+test moment__only_what_github_writes {
+    if (!moment(text.text("2026-11-28T10:52:21Z")))     { ret 1; }
+    if (moment(text.text("2026-11-28T10:52:21")))       { ret 2; }
+    if (moment(text.text("2026-11-28 10:52:21Z")))      { ret 3; }
+    if (moment(text.text("2026-11-28T10:52:21+00:00"))) { ret 4; }
+    if (moment(text.text("2026-1x-28T10:52:21Z")))      { ret 5; }
+    if (moment(text.text("")))                          { ret 6; }
     ret 0;
 }
 
-# a deployment whose docs are behind a release already out is the build that
-# did not bring them: asking again from each new deployment would never end
-test look__never_a_release_out_before_the_first_look {
+test look__a_newer_release_published_after_the_build {
     var deployer: Deployer;
-    watching(?deployer, "7.3.0");
-    if (look(?deployer, text.text("7.4.0")))  { ret 1; }
-    if (look(?deployer, text.text("7.4.0")))  { ret 2; }
-    if (look(?deployer, text.text("7.3.9")))  { ret 3; }
-    if (!look(?deployer, text.text("7.4.1"))) { ret 4; }
+    watching(?deployer, "7.3.0", "2026-11-28T10:00:00Z");
+    val later: view.View = text.text("2026-11-28T10:00:01Z");
+    if (look(?deployer, text.text("7.3.0"), later))                  { ret 1; }
+    if (look(?deployer, text.text("7.2.9"), later))                  { ret 2; }
+    if (look(?deployer, text.text("7.4.0-rc"), later))               { ret 3; }
+    if (look(?deployer, text.text("7.3.1"), text.text("yesterday"))) { ret 4; }
+    # the first look asks too: a release published while no process watched is not missed
+    if (!look(?deployer, text.text("7.3.1"), later))  { ret 5; }
+    if (!look(?deployer, text.text("7.10.0"), later)) { ret 6; }
+    deployer.asked_len = copy(?deployer.asked[0], VERSION_BYTES, text.text("7.3.1"));
+    if (look(?deployer, text.text("7.3.1"), later))  { ret 7; }
+    if (!look(?deployer, text.text("7.3.2"), later)) { ret 8; }
+    deployer.enabled = false;
+    if (look(?deployer, text.text("7.3.2"), later)) { ret 9; }
+    if (look(nil, text.text("7.3.2"), later))       { ret 10; }
+    ret 0;
+}
+
+# an image older than a release that was out when it was built is the build
+# that did not bring it: asking again from each new deployment would never end
+test look__never_a_release_out_before_the_build {
+    var deployer: Deployer;
+    watching(?deployer, "7.3.0", "2026-11-28T10:00:00Z");
+    if (look(?deployer, text.text("7.4.0"), text.text("2026-11-28T09:59:59Z")))  { ret 1; }
+    if (look(?deployer, text.text("7.4.0"), text.text("2026-11-28T10:00:00Z")))  { ret 2; }
+    if (look(?deployer, text.text("7.4.0"), text.text("2025-12-31T23:59:59Z")))  { ret 3; }
+    if (!look(?deployer, text.text("7.4.1"), text.text("2026-11-28T10:00:01Z"))) { ret 4; }
+    if (!look(?deployer, text.text("7.4.1"), text.text("2027-01-01T00:00:00Z"))) { ret 5; }
     ret 0;
 }

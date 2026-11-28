@@ -1,17 +1,17 @@
 # the llms refresh: a hedge background task that serves llms.txt and
-# llms-full.txt for mach's newest release
+# llms-full.txt for mach's latest release
 #
 # the image carries this site's half of both files as two templates, built
-# from public/docs/ at deploy. each run asks github for mach's release tags and
-# picks the newest vX.Y.Z. when it differs from the release being served, the
-# run lists doc/language at that tag, fetches every .md file in it, completes
-# both templates and publishes them. a run that fails publishes nothing and
-# leaves the current snapshot in place, and until one succeeds there is none.
+# from public/docs/ at deploy. each run asks github for mach's latest release,
+# the one github marks so, which is published once its archives are. when it
+# differs from the release being served, the run lists doc/language at its
+# tag, fetches every .md file in it, completes both templates and publishes
+# them. a run that fails publishes nothing and leaves the current snapshot in
+# place, and until one succeeds there is none.
 #
-# the run is also where a release that appears while the process watches is
-# noticed: when it is newer than the image's docs, the run asks the platform for
-# a rebuild first (site.deploy), and goes on to the llms files however that
-# request ended.
+# the run is also where a new release is noticed: when it is newer than the
+# one the image was built on, the run asks the platform for a rebuild first
+# (site.deploy), and goes on to the llms files however that request ended.
 #
 # runs are single-flight, as the catalog's are. every step is non-blocking, and
 # the run's state lives here, reset whenever a new run begins.
@@ -67,13 +67,14 @@ val     SOURCE_BYTES:   usize = 4194304;
 pub val MAX_FILES:      usize = 128;
 val     NAME_BYTES:     usize = 64;
 val     VERSION_BYTES:  usize = 32;
+val     MOMENT_BYTES:   usize = 32;
 
 val SLOT_COUNT: usize = 3;
 val SLOT_BYTES: usize = 4194304;
 val SLOT_WORDS: usize = 524288;
 
 val PHASE_START:    u8 = 0;
-val PHASE_TAGS:     u8 = 1;
+val PHASE_RELEASE:  u8 = 1;
 val PHASE_LISTING:  u8 = 2;
 val PHASE_NEXT:     u8 = 3;
 val PHASE_FETCHING: u8 = 4;
@@ -136,15 +137,18 @@ pub rec Refresher {
     target:      [URL_BYTES]u8;
     version:     [VERSION_BYTES]u8;
     version_len: usize;
-    files:       [MAX_FILES]Source;
-    file_len:    usize;
-    fetched:     usize;
-    sources:     [SOURCE_BYTES]u8;
-    source_len:  usize;
-    detail:      [256]u8;
-    heap:        A.Allocator;
-    heap_state:  fixed.FixedState;
-    arena:       [ARENA_BYTES]u8;
+    # when the release was published, as github wrote it
+    published:     [MOMENT_BYTES]u8;
+    published_len: usize;
+    files:         [MAX_FILES]Source;
+    file_len:      usize;
+    fetched:       usize;
+    sources:       [SOURCE_BYTES]u8;
+    source_len:    usize;
+    detail:        [256]u8;
+    heap:          A.Allocator;
+    heap_state:    fixed.FixedState;
+    arena:         [ARENA_BYTES]u8;
 }
 
 # where the llms files come from
@@ -154,10 +158,10 @@ pub rec Settings {
     # mach's repository in github's rest api, and its raw files
     api_url: view.View;
     raw_url: view.View;
-    # how often mach's tags are read: a release shows up within one period of
-    # its tag
+    # how often mach's latest release is read: one shows up within a period of
+    # being published
     period_seconds: u64;
-    # asks for a rebuild when a release newer than the docs appears
+    # asks for a rebuild when a release newer than the image's is published
     deployer: *deploy.Deployer;
 }
 
@@ -405,36 +409,23 @@ fun raw(value: *json_value.Value) view.View {
     ret view.view(value.str_val::*char, value.str_len);
 }
 
-# the newest vX.Y.Z tag in github's list of matching refs, into `version`
-# without its v
-fun newest(refresher: *Refresher, refs: *json_value.Value) bool {
-    if (refs.kind != json_value.ARRAY) { ret false; }
-    val prefix: view.View = text.text("refs/tags/v");
-    var best:   [3]u64;
-    var found:  bool      = false;
-    var i:      usize     = 0;
-    for (i < refs.count) {
-        val name: *json_value.Value = find(?refs.children[i], "ref");
-        if (name != nil && name.kind == json_value.STRING) {
-            val full:  view.View = raw(name);
-            var parts: [3]u64;
-            if (full.len > prefix.len && full.len - prefix.len < VERSION_BYTES
-                && text.same(view.view(full.data, prefix.len), prefix)) {
-                val release: view.View = view.view(?full.data[prefix.len],
-                    full.len - prefix.len);
-                if (semver.parse(release, ?parts[0]) && (!found || semver.newer(?parts[0], ?best[0]))) {
-                    found                 = true;
-                    best[0]               = parts[0];
-                    best[1]               = parts[1];
-                    best[2]               = parts[2];
-                    refresher.version_len = copy_setting(?refresher.version[0], VERSION_BYTES,
-                        release);
-                }
-            }
-        }
-        i = i + 1;
+# the release github answered as mach's latest: its vX.Y.Z tag into `version`
+# without the v, and when it was published
+fun latest(refresher: *Refresher, release: *json_value.Value) bool {
+    val name: *json_value.Value = find(release, "tag_name");
+    if (name == nil || name.kind != json_value.STRING) { ret false; }
+    val tag:   view.View = raw(name);
+    var parts: [3]u64;
+    if (tag.len < 2 || tag.len > VERSION_BYTES || tag.data[0]::u8 != 'v') { ret false; }
+    val version: view.View = view.view(?tag.data[1], tag.len - 1);
+    if (!semver.parse(version, ?parts[0])) { ret false; }
+    refresher.version_len   = copy_setting(?refresher.version[0], VERSION_BYTES, version);
+    refresher.published_len = 0;
+    val at: *json_value.Value = find(release, "published_at");
+    if (at != nil && at.kind == json_value.STRING) {
+        refresher.published_len = copy_setting(?refresher.published[0], MOMENT_BYTES, raw(at));
     }
-    ret found;
+    ret refresher.version_len != 0;
 }
 
 fun version_view(refresher: *Refresher) view.View {
@@ -457,33 +448,34 @@ fun start_run(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     outbound.set_user_agent(outbound.client(run.loop), text.text("machlang.org"));
     var b: text.Buf = text.buf(?refresher.target[0], URL_BYTES);
     text.put(?b, stored(?refresher.api_url[0], refresher.api_url_len));
-    text.put_str(?b, "/git/matching-refs/tags/v");
+    text.put_str(?b, "/releases/latest");
     var length: usize = 0;
     if (!target_done(refresher, ?b, ?length) || !begin_get(refresher, run, length, true)) {
-        ret failed(refresher, "mach's tags could not be requested", 0);
+        ret failed(refresher, "mach's latest release could not be requested", 0);
     }
-    refresher.phase = PHASE_TAGS;
+    refresher.phase = PHASE_RELEASE;
     ret pending();
 }
 
-fun take_tags(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+fun take_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     var step: service.Step;
-    if (!answered(refresher, "mach's tags could not be fetched", ?step)) { ret step; }
-    var refs:   json_value.Value;
-    val parsed: bool = parse_body(refresher, ?refs);
-    val found:  bool = parsed && newest(refresher, ?refs);
+    if (!answered(refresher, "mach's latest release could not be fetched", ?step)) { ret step; }
+    var release: json_value.Value;
+    val parsed:  bool = parse_body(refresher, ?release);
+    val found:   bool = parsed && latest(refresher, ?release);
     outbound.finish(?refresher.exchange);
     fixed.reset(?refresher.heap_state);
     clear_auth(refresher);
-    if (!found) { ret failed(refresher, "mach has no vX.Y.Z tag", 0); }
-    if (deploy.look(refresher.deployer, version_view(refresher))) {
+    if (!found) { ret failed(refresher, "mach's latest release has no vX.Y.Z tag", 0); }
+    if (deploy.look(refresher.deployer, version_view(refresher),
+        stored(?refresher.published[0], refresher.published_len))) {
         if (deploy.begin(refresher.deployer, run, ?refresher.exchange)) {
             refresher.phase = PHASE_DEPLOY;
             ret pending();
         }
         deploy.settle(refresher.deployer, version_view(refresher), false, 0);
     }
-    ret after_tags(refresher, run);
+    ret after_release(refresher, run);
 }
 
 # takes railway's answer to the rebuild request, then goes on to the llms
@@ -501,12 +493,12 @@ fun take_deploy(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     outbound.finish(?refresher.exchange);
     fixed.reset(?refresher.heap_state);
     deploy.settle(refresher.deployer, version_view(refresher), started, cause);
-    ret after_tags(refresher, run);
+    ret after_release(refresher, run);
 }
 
-# with mach's newest release known: done when it is the one being served,
+# with mach's latest release known: done when it is the one being served,
 # otherwise the listing of its doc/language
-fun after_tags(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+fun after_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     if (text.same(version_view(refresher), stored(?refresher.served[0], refresher.served_len))) {
         refresher.phase = PHASE_START;
         ret done();
@@ -772,7 +764,7 @@ fun step(state: ptr, run: *hedge_task.Run) service.Step {
         clear_auth(refresher);
     }
     if (refresher.phase == PHASE_START)    { ret start_run(refresher, run); }
-    if (refresher.phase == PHASE_TAGS)     { ret take_tags(refresher, run); }
+    if (refresher.phase == PHASE_RELEASE)  { ret take_release(refresher, run); }
     if (refresher.phase == PHASE_LISTING)  { ret take_listing(refresher); }
     if (refresher.phase == PHASE_NEXT)     { ret next_file(refresher, run); }
     if (refresher.phase == PHASE_FETCHING) { ret take_file(refresher); }

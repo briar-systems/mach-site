@@ -1,15 +1,10 @@
-// advertised mach version. the server serves it unbaked, and only ci's
-// bake-version job bakes the latest mach release into the placeholder
-// (.github/scripts/bake-version.sh), to test the baked path.
-// the page applies a baked value first, then asks the github api for the
-// latest release and re-applies if the answer is a well-formed tag. any failure
-// keeps the baked value, and an unbaked page leaves the badges empty. populates
-// every .badge-version span (prefixed with "v") and any [data-mach-version]
-// element (raw token, e.g. the cli "mach info" line).
+// advertised mach version. the page asks the github api for the latest release
+// and shows it if the answer is a well-formed tag. any failure leaves the
+// badges empty. populates every .badge-version span (prefixed with "v") and
+// any [data-mach-version] element (raw token, e.g. the cli "mach info" line).
 (function () {
   "use strict";
 
-  var MACH_VERSION = "@MACH_VERSION@";
   var LATEST_URL = "https://api.github.com/repos/briar-systems/mach/releases/latest";
   var TAG = /^v(\d+\.\d+\.\d+)$/;
 
@@ -31,30 +26,28 @@
     );
   }
 
-  // resolves to the live version, or to the fallback on any failure
-  function latest(fetchFn, fallback) {
-    function keep() { return fallback; }
-    if (typeof fetchFn !== "function") { return Promise.resolve(fallback); }
+  // resolves to the live version, or to null on any failure
+  function latest(fetchFn) {
+    function none() { return null; }
+    if (typeof fetchFn !== "function") { return Promise.resolve(null); }
     try {
       return fetchFn(LATEST_URL, { headers: { Accept: "application/vnd.github+json" } })
         .then(function (res) { return res.ok ? res.json() : null; })
-        .then(function (body) { return versionOf(body) || fallback; })
-        .catch(keep);
+        .then(versionOf)
+        .catch(none);
     } catch (e) {
-      return Promise.resolve(fallback);
+      return Promise.resolve(null);
     }
   }
 
   function start() {
-    var baked = MACH_VERSION === "@MACH_VERSION@" ? null : MACH_VERSION;
-    if (baked) { apply(baked); }
-    latest(typeof fetch === "function" ? fetch : null, baked).then(function (v) {
-      if (v && v !== baked) { apply(v); }
+    latest(typeof fetch === "function" ? fetch : null).then(function (v) {
+      if (v) { apply(v); }
     });
   }
 
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { MACH_VERSION: MACH_VERSION, versionOf: versionOf, latest: latest };
+    module.exports = { versionOf: versionOf, latest: latest };
   } else if (typeof document !== "undefined") {
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", start);

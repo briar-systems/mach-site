@@ -12,7 +12,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const llms = require("../.github/scripts/build-llms.js");
-const { links, checkLocal } = require("../.github/scripts/check-links.js");
+const { links, checkLocal, repoPath } = require("../.github/scripts/check-links.js");
 
 const ROOT = path.resolve(__dirname, "..", "public");
 const BASE = "https://machlang.org/docs/page.html";
@@ -103,6 +103,14 @@ test("machlang.org links resolve against the checkout and the server's routes", 
   assert.equal(checkLocal(ROOT, new URL("https://machlang.org/install.sh")), null);
   assert.equal(checkLocal(ROOT, new URL("https://machlang.org/ecosystem.json")), null);
   assert.match(checkLocal(ROOT, new URL("https://machlang.org/ecosystem/nope")), /no file/);
+});
+
+test("a link into a github repository names its repository, ref and path", () => {
+  assert.deepEqual(repoPath("https://github.com/briar-systems/mach/blob/v7.3.1/doc/language/def.md"), { owner: "briar-systems", repo: "mach", ref: "v7.3.1", path: "doc/language/def.md" });
+  assert.deepEqual(repoPath("https://github.com/briar-systems/mach/tree/main/dist/"), { owner: "briar-systems", repo: "mach", ref: "main", path: "dist" });
+  assert.equal(repoPath("https://github.com/briar-systems/mach"), null);
+  assert.equal(repoPath("https://github.com/briar-systems/mach/releases/tag/v7.3.1"), null);
+  assert.equal(repoPath("https://example.org/a/b/blob/main/c"), null);
 });
 
 test("a link to a docs page resolves against the pages as they are built", () => {
@@ -233,5 +241,5 @@ test("a HEAD answers as its GET, without the body", SERVER, async () => {
 test("the health check reports the release the llms files are for", SERVER, async () => {
   await ready("/llms.txt");
   const res = await get("/healthz");
-  assert.match(res.body, new RegExp(`\\nllms_version ${RELEASE.replace(/\./g, "\\.")}\\nllms_age_seconds \\d+\\ndocs_version [\\d.]+\\n$`));
+  assert.match(res.body, new RegExp(`\\nllms_version ${RELEASE.replace(/\./g, "\\.")}\\nllms_age_seconds \\d+\\nmach_version [\\d.]+\\n$`));
 });
