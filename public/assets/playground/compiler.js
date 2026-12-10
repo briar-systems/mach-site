@@ -11,7 +11,7 @@
   const wasi = node ? require("./wasi.js") : self.machWasi;
   const project = node ? require("./project.js") : self.machProject;
 
-  const LISTING_SUFFIX = { asm: ".s", ir: ".ir", "ir-opt": ".ir" };
+  const LISTING_SUFFIX = { asm: ".masc", ir: ".mirl", "ir-opt": ".mirl" };
 
   // loader: { module(onProgress) -> WebAssembly.Module, libs() -> { name: { path: text } } }
   function createCompiler(loader) {
