@@ -203,11 +203,22 @@
     return settings.optimize ? "release" : "debug";
   }
 
+  // the back end family of each architecture that writes objects without a
+  // masc listing, which the compiler refuses `--emit asm` for
+  const UNLISTED = { wasm32: "wasm", spirv: "spirv" };
+
+  // the family that has no masc listing for a target, or null when it has one
+  function unlisted(target) {
+    return UNLISTED[target.arch] || null;
+  }
+
   // the products one build writes: what the target can execute or list. a
   // target the browser cannot run stops at objects, so nothing has to link
   function emits(settings) {
-    const ir = settings.optimize ? "ir-opt" : "ir";
-    return execution(settings.target) ? ["exe", ir] : ["obj", "asm", ir];
+    const kinds = [execution(settings.target) ? "exe" : "obj"];
+    if (!unlisted(settings.target)) { kinds.push("asm"); }
+    kinds.push(settings.optimize ? "ir-opt" : "ir");
+    return kinds;
   }
 
   // the compiler's arguments for a check or a build, after `mach`
@@ -337,7 +348,7 @@
   const api = {
     PROJECT_ID, ENTRY, AXES, ISA_PRESETS, DEFAULT_TARGET, SHADER_TARGET,
     targetRows, findRow, resolveTarget, axisChoices, normalizeExt,
-    targetName, targetDetail, execution,
+    targetName, targetDetail, execution, unlisted,
     manifest, profileName, emits, command, workDir,
     validFileName, moduleOf, parseRecords, formatDuration, formatBytes,
     encodeShare, decodeShare, cleanSession,
