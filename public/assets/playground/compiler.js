@@ -11,7 +11,12 @@
   const wasi = node ? require("./wasi.js") : self.machWasi;
   const project = node ? require("./project.js") : self.machProject;
 
-  const LISTING_SUFFIX = { asm: ".masc", ir: ".mirl", "ir-opt": ".mirl" };
+  // each listing kind the compiler emits: its file suffix and the view it fills
+  const LISTINGS = {
+    asm: { suffix: ".masc", view: "masc" },
+    ir: { suffix: ".mirl", view: "mirl" },
+    "ir-opt": { suffix: ".mirl", view: "mirl" },
+  };
 
   // loader: { module(onProgress) -> WebAssembly.Module, libs() -> { name: { path: text } } }
   function createCompiler(loader) {
@@ -114,7 +119,7 @@
     // the project share one id
     function listings(req, kind) {
       const dir = "/" + project.workDir(req.settings) + "/" + kind + "/" + project.PROJECT_ID + "/" + project.PROJECT_ID;
-      const suffix = LISTING_SUFFIX[kind];
+      const suffix = LISTINGS[kind].suffix;
       const entry = project.ENTRY.replace(/\.mach$/, suffix);
       return fs.files(dir)
         .filter((p) => p.endsWith(suffix))
@@ -127,13 +132,13 @@
       sync(req);
       // listings are read back by directory, so the last build's go first. the
       // objects stay, for the compiler's own cache
-      for (const kind of Object.keys(LISTING_SUFFIX)) { fs.remove("/" + project.workDir(req.settings) + "/" + kind); }
+      for (const kind of Object.keys(LISTINGS)) { fs.remove("/" + project.workDir(req.settings) + "/" + kind); }
       const argv = project.command(req.settings, "build");
       const out = Object.assign(report(await mach(argv.concat(["--report", "json", "-v"]))), {
         command: argv,
         artifact: null,
-        asm: [],
-        ir: [],
+        masc: [],
+        mirl: [],
       });
       if (!out.ok) { return out; }
       const kinds = project.emits(req.settings);
@@ -141,8 +146,9 @@
         const built = out.summary.built && out.summary.built[0];
         out.artifact = built && built.out ? fs.read("/" + built.out) : null;
       }
-      if (kinds.indexOf("asm") !== -1) { out.asm = listings(req, "asm"); }
-      out.ir = listings(req, kinds.indexOf("ir-opt") !== -1 ? "ir-opt" : "ir");
+      for (const kind of kinds) {
+        if (LISTINGS[kind]) { out[LISTINGS[kind].view] = listings(req, kind); }
+      }
       return out;
     }
 

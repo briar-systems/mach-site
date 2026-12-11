@@ -14,6 +14,8 @@ const wasi = require(path.join(ASSETS, "wasi.js"));
 const spirv = require(path.join(ASSETS, "spirv.js"));
 const examples = require(path.join(ASSETS, "examples.js"));
 const { createCompiler } = require(path.join(ASSETS, "compiler.js"));
+const textmate = require(path.join(ASSETS, "textmate.js"));
+const grammars = require(path.join(ASSETS, "listing-grammars.js"));
 
 const MACH_WASM = path.join(PUBLIC, "playground", "mach.wasm");
 const LIBS_JSON = path.join(PUBLIC, "playground", "libs.json");
@@ -111,6 +113,10 @@ test("a selection writes its manifest and its command", () => {
   assert.match(project.manifest(rows, shader), /kind    = "module"/);
   assert.deepEqual(project.command(shader, "build"), ["build", ".", "-t", "vulkan-spirv", "-p", "debug", "--emit", "exe", "--emit", "ir"]);
   assert.deepEqual(project.command(shader, "check"), ["check", ".", "-t", "vulkan-spirv", "-p", "debug"]);
+  // wasm and spir-v write no masc listing, so a build never asks them for one
+  const program = { target: project.resolveTarget(rows), optimize: true };
+  assert.deepEqual(project.command(program, "build"), ["build", ".", "-t", "wasi-wasm32", "-p", "release", "--emit", "exe", "--emit", "ir-opt"]);
+  assert.deepEqual([project.unlisted(cpu.target), project.unlisted(shader.target), project.unlisted(program.target)], [null, "spirv", "wasm"]);
   assert.deepEqual([project.execution(cpu.target), project.execution(shader.target), project.execution(project.resolveTarget(rows))], [null, "shader", "program"]);
   const dynamic = { target: project.resolveTarget(rows, { sys: "linux", arch: "x86_64", env: "gnu", linkage: "dynamic" }), optimize: true };
   assert.match(project.manifest(rows, dynamic), /linkage = "dynamic"/);
@@ -234,7 +240,8 @@ test("every program example builds for wasi and runs to exit 0", needsCompiler, 
   for (const example of examples.filter((e) => e.kind === "program")) {
     const result = await getCompiler().build({ files: exampleFiles(example), settings: { target: project.resolveTarget(info.targets), optimize: true } });
     assert.equal(result.ok, true, example.id + ": " + JSON.stringify(result.diagnostics.map((d) => d.message)));
-    assert.ok(result.ir.length >= 1 && result.ir[0].file === "main.mach", example.id);
+    assert.ok(result.mirl.length >= 1 && result.mirl[0].file === "main.mach", example.id);
+    assert.deepEqual(result.masc, [], example.id);
     const ran = await runProgram(result.artifact, example.args || "");
     assert.equal(ran.trap, null, example.id);
     assert.equal(ran.exitCode, 0, example.id + ": " + ran.out);
@@ -247,12 +254,23 @@ test("a program builds to assembly for a target the browser cannot run", needsCo
   const result = await getCompiler().build({ files, settings: { target: project.resolveTarget(info.targets, { sys: "linux", arch: "aarch64" }), optimize: true } });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics.map((d) => d.message)));
   assert.equal(result.artifact, null);
-  assert.deepEqual(result.asm.map((l) => l.file), ["main.mach", "vec.mach"]);
-  assert.match(result.asm[1].text, /play\.vec\.dot/);
-  assert.deepEqual(result.ir.map((l) => l.file), ["main.mach", "vec.mach"]);
+  assert.deepEqual(result.masc.map((l) => l.file), ["main.mach", "vec.mach"]);
+  assert.match(result.masc[1].text, /play\.vec\.dot/);
+  assert.deepEqual(result.mirl.map((l) => l.file), ["main.mach", "vec.mach"]);
+  // each listing is highlighted by its vendored grammar, its text kept whole
+  const plain = (html) => html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  for (const view of ["mirl", "masc"]) {
+    const html = textmate.create(grammars[view]).highlight(result[view][1].text);
+    assert.equal(plain(html), result[view][1].text, view);
+    for (const cls of ["kw", "num", "fn"]) { assert.match(html, new RegExp('<span class="' + cls + '">'), view + " " + cls); }
+  }
   // a file removed from the session leaves no listing behind
   const alone = await getCompiler().build({ files: { "main.mach": HELLO }, settings: { target: project.resolveTarget(info.targets, { sys: "linux", arch: "aarch64" }), optimize: true } });
-  assert.deepEqual(alone.asm.map((l) => l.file), ["main.mach"]);
+  assert.deepEqual(alone.masc.map((l) => l.file), ["main.mach"]);
+  // a target the browser cannot run whose back end writes no listing still builds
+  const wasm = await getCompiler().build({ files: { "main.mach": "pub fun one() i64 {\n    ret 1;\n}\n" }, settings: { target: project.resolveTarget(info.targets, { sys: "freestanding", arch: "wasm32" }), optimize: true } });
+  assert.equal(wasm.ok, true, JSON.stringify(wasm.diagnostics.map((d) => d.message)));
+  assert.deepEqual([wasm.masc, wasm.mirl.map((l) => l.file)], [[], ["main.mach"]]);
 });
 
 test("every shader example builds, lists and translates to glsl in both profiles", needsCompiler, async () => {

@@ -7,6 +7,8 @@
   const project = self.machProject;
   const examples = self.machExamples;
   const spirv = self.machSpirv;
+  const textmate = self.machTextmate;
+  const grammars = self.machListingGrammars;
   const $ = (id) => document.getElementById(id);
 
   const STORE_SESSION = "mach.playground.session";
@@ -18,12 +20,19 @@
 
   // the result views a target has, by how the browser can execute it
   const TABS = {
-    program: ["output", "ir", "build"],
-    shader: ["preview", "spirv", "ir", "build"],
-    none: ["asm", "ir", "build"],
+    program: ["output", "mirl", "masc", "build"],
+    shader: ["preview", "spirv", "mirl", "masc", "build"],
+    none: ["mirl", "masc", "build"],
   };
-  const TAB_LABEL = { output: "output", preview: "preview", spirv: "spir-v", asm: "asm", ir: "ir", build: "build" };
-  const TAB_VIEW = { output: "output", preview: "preview", spirv: "listing", asm: "listing", ir: "listing", build: "build" };
+  const TAB_LABEL = { output: "output", preview: "preview", spirv: "spir-v", mirl: "mirl", masc: "masc", build: "build" };
+  const TAB_VIEW = { output: "output", preview: "preview", spirv: "listing", mirl: "listing", masc: "listing", build: "build" };
+
+  // what each compiler listing is, for someone who knows neither name, and
+  // its highlighter from the grammar mach-vscode keeps for it
+  const LISTING = {
+    mirl: { about: "IR Language", noun: "IR", highlighter: textmate.create(grammars.mirl) },
+    masc: { about: "Assembly", noun: "assembly", highlighter: textmate.create(grammars.masc) },
+  };
 
   function el(tag, props, children) {
     const node = document.createElement(tag);
@@ -870,10 +879,12 @@
       empty = "press run, or ctrl+enter, to build and run the program";
     } else if (state.tab === "preview" && !state.shader) {
       empty = "the shader is drawn here once it builds";
+    } else if (state.tab === "masc" && project.unlisted(state.target)) {
+      empty = "mirl's " + project.unlisted(state.target) + " family writes no masc listing. pick a CPU target, such as linux-x86_64, to see the assembly";
     } else if (TAB_VIEW[state.tab] === "listing" && !listing()) {
       empty = state.tab === "spirv" ? "the module's SPIR-V is listed here once it builds"
         : state.built ? "this build wrote no " + TAB_LABEL[state.tab] + " for " + (state.peek ? "a library file" : state.active)
-        : "press build, or ctrl+enter, to see the " + (state.tab === "asm" ? "assembly" : "IR");
+        : "press build, or ctrl+enter, to see the " + LISTING[state.tab].noun;
     }
     for (const view of ["output", "preview", "listing", "build"]) {
       $("pg-view-" + view).hidden = empty !== null || TAB_VIEW[state.tab] !== view;
@@ -890,22 +901,23 @@
     }
   }
 
-  // what the listing tab shows: { text, html, meta }, or null
+  // what the listing tab shows: { text, html, meta }, or null. `html` is a
+  // function, as highlighting a listing costs more than finding it
   function listing() {
     if (state.tab === "spirv") {
       const s = state.shader;
-      if (!s || !s.listing.ok) { return s ? { text: s.listing.error, html: esc(s.listing.error), meta: "" } : null; }
+      if (!s || !s.listing.ok) { return s ? { text: s.listing.error, html: () => esc(s.listing.error), meta: "" } : null; }
       const stages = s.listing.stages.map((x) => x.model + " " + x.name).join(", ");
-      return { text: s.listing.text, html: highlightSpirv(s.listing.text), meta: "SPIR-V " + s.listing.version + " · " + stages + " · " + project.formatBytes(s.bytes.length) };
+      return { text: s.listing.text, html: () => highlightSpirv(s.listing.text), meta: "SPIR-V " + s.listing.version + " · " + stages + " · " + project.formatBytes(s.bytes.length) };
     }
     const list = state.built && state.built[state.tab];
     if (!list || !list.length) { return null; }
     // the listing follows the editor: the module of the file being edited
     const found = list.find((l) => l.file === state.active) || (list.length === 1 || state.peek ? list[0] : null);
     if (!found) { return null; }
-    const text = state.tab === "asm" && !state.directives ? withoutDirectives(found.text) : found.text;
-    const html = state.tab === "asm" ? highlightAsm(text) : (self.machHighlight ? self.machHighlight.tokenize(text) : esc(text));
-    return { text, html, meta: project.moduleOf(found.file) + " · " + plural(text.split("\n").length - 1, "line") };
+    const text = state.tab === "masc" && !state.directives ? withoutDirectives(found.text) : found.text;
+    const highlighter = LISTING[state.tab].highlighter;
+    return { text, html: () => highlighter.highlight(text), meta: [project.moduleOf(found.file), LISTING[state.tab].about, plural(text.split("\n").length - 1, "line")].join(" · ") };
   }
 
   // an assembly listing as its labels and instructions: the directives that
@@ -922,14 +934,6 @@
     return kept.filter((line) => {
       const label = /^(\.L[A-Za-z0-9_.$]+):/.exec(line);
       return !label || used.has(label[1]);
-    }).join("\n");
-  }
-
-  function highlightAsm(text) {
-    return text.split("\n").map((line) => {
-      if (/^\s*(#|;|\/\/)/.test(line)) { return '<span class="cmt">' + esc(line) + "</span>"; }
-      if (/^[^\s:]+:/.test(line)) { return '<span class="fn">' + esc(line) + "</span>"; }
-      return esc(line).replace(/^(\s+)(\.[a-z_0-9]+)/, '$1<span class="deco">$2</span>').replace(/^(\s+)([a-z][a-z0-9.]*)(\s|$)/, '$1<span class="kw">$2</span>$3');
     }).join("\n");
   }
 
@@ -956,13 +960,13 @@
     }
     // the same text is not laid out again, which keeps its scroll position
     if (listed !== found.text) {
-      $("pg-listing").innerHTML = found.html;
+      $("pg-listing").innerHTML = found.html();
       $("pg-listing").scrollTop = 0;
       listed = found.text;
     }
     $("pg-listing-meta").textContent = found.meta;
     $("pg-download").hidden = state.tab !== "spirv";
-    $("pg-directives").hidden = state.tab !== "asm";
+    $("pg-directives").hidden = state.tab !== "masc";
     $("pg-directives").setAttribute("aria-pressed", String(state.directives));
   }
 
