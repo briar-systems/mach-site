@@ -109,9 +109,11 @@
       return Object.assign(report(await mach(argv.concat(["--report", "json"]))), { command: argv });
     }
 
-    // the project's own modules of one emitted listing kind, entry first
+    // the project's own modules of one emitted listing kind, entry first. a
+    // kind's views are <kind>/<artifact>/<module path>, and the artifact and
+    // the project share one id
     function listings(req, kind) {
-      const dir = "/" + project.workDir(req.settings) + "/" + kind + "/" + project.PROJECT_ID;
+      const dir = "/" + project.workDir(req.settings) + "/" + kind + "/" + project.PROJECT_ID + "/" + project.PROJECT_ID;
       const suffix = LISTING_SUFFIX[kind];
       const entry = project.ENTRY.replace(/\.mach$/, suffix);
       return fs.files(dir)
