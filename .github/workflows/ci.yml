@@ -58,16 +58,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: true
 
-      - name: Fetch the playground's compiler
+      # the same release built for this host realizes the libraries mach.toml pins
+      - name: Fetch the playground's compiler and its libraries
         run: |
           set -eu
           mkdir -p out
           curl -fsSL --retry 3 -o out/SHA256SUMS https://github.com/briar-systems/mach/releases/latest/download/SHA256SUMS
           sh .github/scripts/fetch-compiler.sh out/SHA256SUMS wasm32-wasi out/wasm
+          sh .github/scripts/fetch-compiler.sh out/SHA256SUMS x86_64-linux out/mach
           cp out/wasm/mach.wasm public/playground/mach.wasm
+          out/mach/mach dep pull .
 
       - name: Pack the libraries the playground's compiler builds against
         run: node .github/scripts/build-playground-libs.js
