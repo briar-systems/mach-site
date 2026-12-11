@@ -10,7 +10,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-// the libraries a playground project can import, each at the commit dep/ pins
+// the libraries a playground project can import, each at the pin mach.toml names
 const LIBS = ["std", "shader"];
 
 function collect(dir, prefix, out) {

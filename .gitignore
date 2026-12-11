@@ -9,3 +9,4 @@ public/docs/*.html
 public/docs/search.js
 public/docs/versions.json
 public/docs/*/
+/dep/

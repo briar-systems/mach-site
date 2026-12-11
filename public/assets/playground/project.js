@@ -162,7 +162,7 @@
       "[project]",
       "id      = " + tomlString(PROJECT_ID),
       'version = "0.1.0"',
-      'mach    = "^7"',
+      'mach    = "^8"',
       'src     = "src"',
       'work    = "out/{target.name}/{profile.name}"',
       "",
