@@ -901,13 +901,14 @@
     }
   }
 
-  // what the listing tab shows: { text, html, meta }, or null
+  // what the listing tab shows: { text, html, meta }, or null. `html` is a
+  // function, as highlighting a listing costs more than finding it
   function listing() {
     if (state.tab === "spirv") {
       const s = state.shader;
-      if (!s || !s.listing.ok) { return s ? { text: s.listing.error, html: esc(s.listing.error), meta: "" } : null; }
+      if (!s || !s.listing.ok) { return s ? { text: s.listing.error, html: () => esc(s.listing.error), meta: "" } : null; }
       const stages = s.listing.stages.map((x) => x.model + " " + x.name).join(", ");
-      return { text: s.listing.text, html: highlightSpirv(s.listing.text), meta: "SPIR-V " + s.listing.version + " · " + stages + " · " + project.formatBytes(s.bytes.length) };
+      return { text: s.listing.text, html: () => highlightSpirv(s.listing.text), meta: "SPIR-V " + s.listing.version + " · " + stages + " · " + project.formatBytes(s.bytes.length) };
     }
     const list = state.built && state.built[state.tab];
     if (!list || !list.length) { return null; }
@@ -915,8 +916,8 @@
     const found = list.find((l) => l.file === state.active) || (list.length === 1 || state.peek ? list[0] : null);
     if (!found) { return null; }
     const text = state.tab === "masc" && !state.directives ? withoutDirectives(found.text) : found.text;
-    const html = LISTING[state.tab].highlighter.highlight(text);
-    return { text, html, meta: [project.moduleOf(found.file), LISTING[state.tab].about, plural(text.split("\n").length - 1, "line")].join(" · ") };
+    const highlighter = LISTING[state.tab].highlighter;
+    return { text, html: () => highlighter.highlight(text), meta: [project.moduleOf(found.file), LISTING[state.tab].about, plural(text.split("\n").length - 1, "line")].join(" · ") };
   }
 
   // an assembly listing as its labels and instructions: the directives that
@@ -959,7 +960,7 @@
     }
     // the same text is not laid out again, which keeps its scroll position
     if (listed !== found.text) {
-      $("pg-listing").innerHTML = found.html;
+      $("pg-listing").innerHTML = found.html();
       $("pg-listing").scrollTop = 0;
       listed = found.text;
     }
