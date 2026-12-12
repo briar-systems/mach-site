@@ -55,7 +55,7 @@ test("every page carries the same header", () => {
   for (const page of all.slice(1)) {
     assert.equal(shared(page), shared(all[0]), page.name);
   }
-  assert.match(shared(all[0]), /^<nav class="nav"><div class="nav-inner"><a href="\/" class="brand"><mark><span>mach<\/span><\/a><div class="nav-links"><a href="\/docs\/">docs<\/a><a href="\/playground\/">playground<\/a><a href="\/ecosystem\/">ecosystem<\/a><a href="\/performance\/">performance<span class="nav-badge" data-performance-badge><\/span><\/a>/);
+  assert.match(shared(all[0]), /^<nav class="nav"><div class="nav-inner"><a href="\/" class="brand"><mark><span>mach<\/span><\/a><div class="nav-links"><a href="\/docs\/">docs<\/a><a href="\/playground\/">playground<\/a><a href="\/ecosystem\/">ecosystem<\/a><a href="\/performance\/">performance<\/a>/);
 });
 
 test("a page marks its own link and no other", () => {

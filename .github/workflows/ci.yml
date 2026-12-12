@@ -87,7 +87,7 @@ jobs:
       - name: Run the header tests
         run: node --test test/nav.test.js
 
-      - name: Run the performance badge tests
+      - name: Run the performance tests
         run: node --test test/performance.test.js
 
   llms:
@@ -211,7 +211,6 @@ jobs:
           up
           test "$(curl -sS http://127.0.0.1:8080/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\nperformance_version none\nmach_version %s' "$built")"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ecosystem.json)" = 503
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/performance.json)" = 503
           curl -fsS http://127.0.0.1:8080/performance/ | grep -q 'The results are unavailable right now'
           for f in llms.txt llms-full.txt; do
             test "$(curl -s -o /dev/null -w '%{http_code} %header{retry-after}' http://127.0.0.1:8080/$f)" = "503 60"

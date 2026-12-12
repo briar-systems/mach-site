@@ -1,9 +1,9 @@
 // run with: node --test test/performance.test.js
-// it checks the header badge's reading of /performance.json. against a running
-// server image whose performance settings point at test/stub/github.js, started
-// before the server, it also checks the page and the json the server draws
-// from the stub's mach-bench release, test/stub/bench/results.json, which the
-// stub serves only through a redirect that must not carry the token:
+// it checks the fixtures against what mach-bench published, and, against a
+// running server image whose performance settings point at test/stub/github.js,
+// started before the server, the page the server draws from the stub's
+// mach-bench release, test/stub/bench/results.json, which the stub serves only
+// through a redirect that must not carry the token:
 //   SITE_URL=http://127.0.0.1:8080 node --test test/performance.test.js
 // given the stub too, it last publishes a release whose results.json holds the
 // same records with the runs interleaved, test/stub/bench/interleaved.json, and
@@ -14,7 +14,6 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
-const { badgeOf } = require("../public/assets/badge.js");
 
 const SITE_URL = process.env.SITE_URL;
 const SERVER = { skip: SITE_URL ? false : "set SITE_URL to check a running server" };
@@ -57,15 +56,6 @@ function geomean(run, admits) {
 
 const fixed = (x) => x.toFixed(2) + "x";
 
-test("the badge reads the headline and nothing else", () => {
-  const doc = { release: "v0.6.1", headline: { tier: "workload", language: "mach", against: "cc -O3", runs: 10, geomean: 1.0292 } };
-  assert.equal(badgeOf(doc).text, "1.03x");
-  assert.match(badgeOf(doc).title, /mach's workload time over C's \(cc -O3\), geomean of 10 runs in mach-bench v0\.6\.1/);
-  assert.equal(badgeOf({ release: null, headline: null }), null);
-  assert.equal(badgeOf(null), null);
-  assert.equal(badgeOf({ headline: { geomean: "1.03" } }), null);
-});
-
 test("the fixture's geomeans are the ones mach-bench 0.6.1 published", () => {
   // summary.md of mach-bench v0.6.1, for the two runs the fixture holds
   assert.equal(fixed(geomean(MACOS, (r) => r.tier === "workload")), "0.91x");
@@ -79,18 +69,6 @@ test("the bare path redirects to the page with its query", SERVER, async () => {
   assert.equal(res.status, 301);
   assert.equal(res.headers.location, "/performance/?host=macos-15");
 });
-
-// the headline the json serves for `release`
-async function checkHeadline(release) {
-  const res = await get("/performance.json");
-  assert.equal(res.status, 200);
-  assert.equal(res.headers["content-type"], "application/json; charset=utf-8");
-  const doc = JSON.parse(res.body);
-  const want = Math.sqrt(geomean(MACOS, (r) => r.tier === "workload") * geomean(GCC, (r) => r.tier === "workload"));
-  assert.equal(doc.release, release);
-  assert.deepEqual({ ...doc.headline, geomean: undefined }, { tier: "workload", language: "mach", against: "cc -O3", runs: 2, geomean: undefined });
-  assert.ok(Math.abs(doc.headline.geomean - want) < 0.0001, `${doc.headline.geomean} against ${want}`);
-}
 
 // the page's headline and every run's tier and group geomeans
 function checkMeans(page) {
@@ -121,11 +99,6 @@ test("the interleaved fixture holds the same records with the runs interleaved",
     seen.add(column);
   }
   assert.ok(late, "no run gains a column after another run's records");
-});
-
-test("the json carries the headline across every run", SERVER, async () => {
-  await ready();
-  await checkHeadline(RELEASE);
 });
 
 test("the page draws every run's tier and group geomeans", SERVER, async () => {
@@ -164,7 +137,6 @@ test("a release whose runs' records are interleaved is drawn the same", STUB, as
   });
   assert.equal(published, 204);
   await ready("v0.6.2");
-  await checkHeadline("v0.6.2");
   const page = (await get("/performance/")).body;
   checkMeans(page);
   assert.match(page, /mach-bench v0\.6\.2<\/a>, published \d{4}-\d\d-\d\d · 2 runs on 2 hosts · mach 8\.1\.0, std 10\.9\.0/);

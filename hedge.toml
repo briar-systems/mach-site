@@ -5,7 +5,7 @@
 # static file under public/ and the health check itself. the laurel application
 # graft mounts under "site" serves the dynamic routes: the ecosystem page, its
 # json, the webhook that refreshes it, llms.txt and llms-full.txt, the
-# performance page and its json, and the health check.
+# performance page, and the health check.
 
 [server]
 name = "machlang.org"
@@ -182,12 +182,6 @@ service = "site"
 name = "performance"
 host = "site"
 path = "/performance/"
-service = "site"
-
-[[route]]
-name = "performance-json"
-host = "site"
-path = "/performance.json"
 service = "site"
 
 [[route]]

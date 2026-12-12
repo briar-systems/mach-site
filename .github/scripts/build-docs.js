@@ -270,7 +270,7 @@ ${menu}
         <a href="${docs}index.html" aria-current="page">docs</a>
         <a href="${site}playground/">playground</a>
         <a href="${site}ecosystem/">ecosystem</a>
-        <a href="${site}performance/">performance<span class="nav-badge" data-performance-badge></span></a>
+        <a href="${site}performance/">performance</a>
         <a href="${REPO}/blob/main/CHANGELOG.md" target="_blank" rel="noopener" class="nav-extra">changelog</a>
         <div class="nav-icons">
           <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank" rel="noopener" class="nav-icon" aria-label="Mach on Discord" title="Discord">
@@ -332,7 +332,6 @@ ${toc}
     </div>
   </div>
 
-  <script src="${site}assets/badge.js" defer></script>
   <script src="search.js" defer></script>
   <script src="${docs}docs.js" defer></script>
 </body>

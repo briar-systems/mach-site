@@ -24,7 +24,7 @@ use std.types.view;
 #[embed("performance.html")]
 val TEMPLATE: [_]u8;
 
-# the tier the page leads with, and the badge reads
+# the tier the page leads with
 pub val HEADLINE_TIER: str = "workload";
 
 val MAX_SERIES: usize = 16;
@@ -909,52 +909,6 @@ pub fun render(b: *text.Buf, page: *Page) {
             cnt;
         }
         text.put_byte(b, TEMPLATE[i]);
-        i = i + 1;
-    }
-}
-
-# the badge's document: the headline and the release it is from
-pub fun put_json(b: *text.Buf, data: *u8, len: usize) {
-    val head: *snapshot.Header = snapshot.header(data, len);
-    if (head == nil) {
-        text.put_str(b, "{\"release\":null,\"headline\":null}\n");
-        ret;
-    }
-    text.put_str(b, "{\"release\":\"");
-    put_json_text(b, s(data, head.release));
-    text.put_str(b, "\",\"published\":\"");
-    put_json_text(b, s(data, head.published));
-    text.put_str(b, "\",\"headline\":");
-    val found: opt[Headline] = headline(data);
-    if (sel found.none) {
-        text.put_str(b, "null}\n");
-        ret;
-    }
-    val line: Headline = found.some;
-    text.put_str(b, "{\"tier\":\"");
-    text.put_str(b, HEADLINE_TIER);
-    text.put_str(b, "\",\"language\":\"");
-    put_json_text(b, s(data, snapshot.column(data, line.column).title));
-    text.put_str(b, "\",\"against\":\"");
-    put_json_text(b, s(data, snapshot.column(data, line.reference).label));
-    text.put_str(b, "\",\"runs\":");
-    text.put_u64(b, line.runs::u64);
-    text.put_str(b, ",\"geomean\":");
-    text.put_fixed(b, line.value, 4);
-    text.put_str(b, "}}\n");
-}
-
-# text inside a json string: quotes, backslashes and control bytes escaped
-fun put_json_text(b: *text.Buf, value: view.View) {
-    var i: usize = 0;
-    for (i < value.len) {
-        val c: u8 = value.data[i]::u8;
-        if (c == '"' || c == '\\') {
-            text.put_byte(b, '\\');
-            text.put_byte(b, c);
-        }
-        or (c < 32) { text.put_str(b, " "); }
-        or          { text.put_byte(b, c); }
         i = i + 1;
     }
 }
