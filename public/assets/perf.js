@@ -8,7 +8,7 @@
   var DETAIL_SCALE_MAX = 3.0;
   var SYS_NAMES = { linux: "Linux", darwin: "macOS", windows: "Windows", freebsd: "FreeBSD" };
   var ARCH_NAMES = { x86_64: "x86-64", aarch64: "Arm64", riscv64: "RISC-V 64" };
-  var TIER_TITLES = { workload: "Programs", codegen: "Code generation" };
+  var TIER_TITLES = { workload: "Real workloads", codegen: "Code generation" };
   var TIER_PROSE = {
     workload: "Full workloads such as parsing, regex matching, compression and simulation, written idiomatically in each language and built at release settings.",
     codegen: "Identical low-level kernels in every language with matching algorithms and memory layouts, isolating compiler code generation from libraries and idioms.",
@@ -456,9 +456,14 @@
         fth.scope = "row";
         ftr.appendChild(fth);
         ftr.appendChild(el("td", "perf-machine", "across " + shownRuns.length + " runs"));
+        var footMin = Infinity;
         data.langs.forEach(function (l, li) {
-          var td = el("td", "perf-ov-cell");
-          if (seenCounts[li] === shownRuns.length) {
+          if (seenCounts[li] === shownRuns.length) { footMin = Math.min(footMin, Math.exp(logSums[li] / shownRuns.length)); }
+        });
+        data.langs.forEach(function (l, li) {
+          var complete = seenCounts[li] === shownRuns.length;
+          var td = el("td", "perf-ov-cell" + (complete && Math.exp(logSums[li] / shownRuns.length) <= footMin * 1.005 ? " is-best" : ""));
+          if (complete) {
             var gm = Math.exp(logSums[li] / shownRuns.length);
             var gmNums = el("div", "perf-ov-nums");
             gmNums.appendChild(el("span", "perf-ov-val", formatRatio(gm)));
@@ -783,9 +788,11 @@
       var fth = el("th", "perf-sticky", "geomean");
       fth.scope = "row";
       ftr.appendChild(fth);
-      cols.forEach(function (ci) {
-        var tm = pairMean(data, run, ci, baseIdx, tier, null);
-        ftr.appendChild(el("td", "perf-grp-val", tm.n > 0 ? formatRatio(tm.value) : "-"));
+      var means = cols.map(function (ci) { return pairMean(data, run, ci, baseIdx, tier, null); });
+      var footMin = Math.min.apply(null, means.filter(function (tm) { return tm.n > 0; }).map(function (tm) { return tm.value; }));
+      means.forEach(function (tm) {
+        var best = tm.n > 0 && tm.value <= footMin * 1.005;
+        ftr.appendChild(el("td", "perf-grp-val" + (best ? " is-best" : ""), tm.n > 0 ? formatRatio(tm.value) : "-"));
       });
       tfoot.appendChild(ftr);
       table.appendChild(tfoot);

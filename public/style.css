@@ -382,6 +382,8 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .perf-ov-cell.is-best .perf-ov-val::before,
 .perf-cell.is-best .perf-cell-ratio::before { content: "\2605\00a0"; color: #D9B35F; font-weight: 400; }
 .perf-bench-table tfoot .perf-geomean-row .perf-grp-val { color: var(--text); }
+.perf-bench-table tfoot .perf-geomean-row .perf-grp-val.is-best { color: #D9B35F; font-weight: 700; }
+.perf-bench-table tfoot .perf-geomean-row .perf-grp-val.is-best::before { content: "\2605\00a0"; color: #D9B35F; font-weight: 400; }
 .perf-mode-ratio .perf-cell-time { display: none; }
 .perf-mode-ratio .perf-cell-nums { justify-content: flex-end; }
 .perf-mode-time .perf-cell-ratio { display: none; }

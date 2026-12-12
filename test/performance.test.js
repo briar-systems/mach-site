@@ -140,9 +140,11 @@ function checkOverview(page, doc) {
     assert.ok(found > at, `${lang} column header in order`);
     at = found;
   }
-  // every run's row holds each language's workload geomean against the run's
-  // reference, the reference's own column or else the language's fastest variant
-  const workload = (k) => k.tier === "workload";
+  // every run's row holds each language's geomean in the page's default tier
+  // against the run's reference, the reference's own column or else the language's fastest variant
+  const tier = page.match(/"defaults":\{"tier":"([^"]*)"/)[1];
+  assert.equal(tier, "codegen", "the page opens on code generation");
+  const inTier = (k) => k.tier === tier;
   const rows = [...page.matchAll(/<tr class="perf-run-row[^"]*" data-run="([^"]*)">(.*?)<\/tr>/g)];
   assert.deepEqual(rows.map((r) => r[1]), m.runs, "a row for every run, in order");
   const logs = new Map(m.langs.map((l) => [l, []]));
@@ -152,7 +154,7 @@ function checkOverview(page, doc) {
     assert.equal(cells.length, m.langs.length, `${run}: a cell for every language`);
     m.langs.forEach((lang, i) => {
       const own = lang === ref[1] ? [ref] : m.columns.filter(([r, l]) => r === run && l === lang);
-      const values = own.map((c) => m.mean(c, ref, workload)).filter((v) => v !== null);
+      const values = own.map((c) => m.mean(c, ref, inTier)).filter((v) => v !== null);
       if (!values.length) {
         assert.ok(cells[i].includes('<span class="perf-na">-</span>'), `${run}: ${lang} is not measured`);
         return;
@@ -165,7 +167,8 @@ function checkOverview(page, doc) {
   }
   // the geomean across runs, only for a language measured in every run
   const foot = page.match(/<tr class="perf-geomean-row">.*?<\/tr>/)[0];
-  const feet = [...foot.matchAll(/<td class="perf-ov-cell">(.*?)<\/td>/g)].map((c) => c[1]);
+  const feet = [...foot.matchAll(/<td class="perf-ov-cell[^"]*">(.*?)<\/td>/g)].map((c) => c[1]);
+  assert.ok(foot.includes('<td class="perf-ov-cell is-best">'), "the lowest geomean across runs is starred");
   m.langs.forEach((lang, i) => {
     const seen = logs.get(lang);
     if (seen.length === m.runs.length) {

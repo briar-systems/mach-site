@@ -17,7 +17,7 @@ use std.types.string.str;
 use std.types.view;
 
 # the tier led with when present
-val HEADLINE_TIER: [_]u8 = "workload";
+val HEADLINE_TIER: [_]u8 = "codegen";
 
 # a geomean of ratios (`col / base`), over `n` of the `total` kernels covered
 pub rec Mean {
