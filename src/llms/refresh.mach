@@ -16,18 +16,12 @@
 # runs are single-flight, as the catalog's are. every step is non-blocking, and
 # the run's state lives here, reset whenever a new run begins.
 
-use crypto.contracts;
-use hedge.clock;
-use hedge.outbound;
 use hedge.service;
-use hedge_task: hedge.task;
-use http.core.field;
-use http.core.method;
-use json.error;
-use json.parse;
+use hedge_task:    hedge.task;
 use json_value:    json.value;
 use laurel_secret: laurel.secret;
 use site.deploy;
+use site.github;
 use site.llms.markdown;
 use site.semver;
 use site.text;
@@ -59,15 +53,12 @@ val     URL_BYTES:      usize = 512;
 val     REQUEST_BYTES:  usize = 65536;
 val     RESPONSE_BYTES: usize = 1048576;
 val     ARENA_BYTES:    usize = 1048576;
-val     AUTH_BYTES:     usize = 512;
-val     FIELD_ITEMS:    usize = 64;
 val     SHORT_BYTES:    usize = 65536;
 val     FULL_BYTES:     usize = 2097152;
 val     SOURCE_BYTES:   usize = 4194304;
 pub val MAX_FILES:      usize = 128;
 val     NAME_BYTES:     usize = 64;
 val     VERSION_BYTES:  usize = 32;
-val     MOMENT_BYTES:   usize = 32;
 
 val SLOT_COUNT: usize = 3;
 val SLOT_BYTES: usize = 4194304;
@@ -115,7 +106,6 @@ pub rec Refresher {
     short_len:   usize;
     full:        [FULL_BYTES]u8;
     full_len:    usize;
-    secrets:     laurel_secret.Source;
     deployer:    *deploy.Deployer;
     facility:    *hedge_task.Tasks;
     handle:      hedge_task.Handle;
@@ -127,28 +117,22 @@ pub rec Refresher {
     # the run in flight
     sequence:    u64;
     phase:       u8;
-    exchange:    outbound.Exchange;
+    github:      github.Client;
     request:     [REQUEST_BYTES]u8;
     response:    [RESPONSE_BYTES]u8;
-    items:       [FIELD_ITEMS]field.Field;
-    headers:     [2]field.Field;
-    auth:        [AUTH_BYTES]u8;
-    authorized:  bool;
     target:      [URL_BYTES]u8;
+    latest:      github.Release;
     version:     [VERSION_BYTES]u8;
     version_len: usize;
-    # when the release was published, as github wrote it
-    published:     [MOMENT_BYTES]u8;
-    published_len: usize;
-    files:         [MAX_FILES]Source;
-    file_len:      usize;
-    fetched:       usize;
-    sources:       [SOURCE_BYTES]u8;
-    source_len:    usize;
-    detail:        [256]u8;
-    heap:          A.Allocator;
-    heap_state:    fixed.FixedState;
-    arena:         [ARENA_BYTES]u8;
+    files:       [MAX_FILES]Source;
+    file_len:    usize;
+    fetched:     usize;
+    sources:     [SOURCE_BYTES]u8;
+    source_len:  usize;
+    detail:      [256]u8;
+    heap:        A.Allocator;
+    heap_state:  fixed.FixedState;
+    arena:       [ARENA_BYTES]u8;
 }
 
 # where the llms files come from
@@ -173,34 +157,9 @@ fun pending() service.Step {
     ret service.Step{status: service.STEP_PENDING, detail: view.view(nil, 0)};
 }
 
-fun clear_auth(refresher: *Refresher) {
-    var i: usize = 0;
-    for (i < AUTH_BYTES) {
-        refresher.auth[i] = 0;
-        i                 = i + 1;
-    }
-    refresher.authorized = false;
-}
-
-# ends the run as failed, logging why. the detail is copied into the
-# refresher, which outlives the step
 fun failed(refresher: *Refresher, reason: str, cause: u64) service.Step {
-    clear_auth(refresher);
-    var b: text.Buf = text.buf(?refresher.detail[0], 255);
-    text.put_str(?b, reason);
-    if (cause != 0) {
-        text.put_str(?b, " (cause ");
-        text.put_u64(?b, cause);
-        text.put_byte(?b, ')');
-    }
-    var length: usize = b.len;
-    if (length > 255) { length = 255; }
-    refresher.detail[length] = 0;
-    print.eprint("site: llms refresh failed: ");
-    print.eprintln((?refresher.detail[0])::str);
     refresher.phase = PHASE_START;
-    ret service.Step{status: service.STEP_FAILED,
-        detail: view.view((?refresher.detail[0])::*char, length)};
+    ret github.failed(?refresher.github, reason, cause);
 }
 
 fun copy_setting(output: *u8, capacity: usize, value: view.View) usize {
@@ -309,7 +268,6 @@ pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Sett
         ?refresher.short_len)
         || !load(settings.templates, FULL_NAME, ?refresher.full[0], FULL_BYTES,
         ?refresher.full_len)) { ret false; }
-    refresher.secrets    = secrets;
     refresher.deployer   = settings.deployer;
     refresher.facility   = facility;
     refresher.phase      = PHASE_START;
@@ -318,9 +276,8 @@ pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Sett
     val made: err[A.Error] = fixed.make(?refresher.heap, ?refresher.heap_state,
         ?refresher.arena[0], ARENA_BYTES);
     if (sel made.err) { ret false; }
-    if (!outbound.make_exchange(?refresher.exchange, ?refresher.request[0], REQUEST_BYTES,
-        ?refresher.response[0], RESPONSE_BYTES, ?refresher.items[0], FIELD_ITEMS,
-        field.limits(FIELD_ITEMS, 65536, 128, 16384))) { ret false; }
+    if (!github.make(?refresher.github, "llms", secrets, ?refresher.request[0], REQUEST_BYTES,
+        ?refresher.response[0], RESPONSE_BYTES)) { ret false; }
     var spec: hedge_task.Spec = hedge_task.Spec{name: text.text("llms"),
         state: refresher::ptr, step: step, period_ns: settings.period_seconds * 1000000000, timeout_ns: TIMEOUT_NS,
         slots: (?refresher.slots[0])::*u8, slot_bytes: SLOT_BYTES, slot_count: SLOT_COUNT};
@@ -332,70 +289,32 @@ pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Sett
     ret true;
 }
 
-fun use_token(ctx: ptr, secret: contracts.SecretBytes) bool {
-    val refresher: *Refresher = ctx::*Refresher;
-    refresher.authorized = outbound.secret_header(?refresher.headers[1],
-        text.text("authorization"), text.text("bearer "), secret, ?refresher.auth[0],
-        AUTH_BYTES);
-    ret refresher.authorized;
-}
-
 # begins a GET of the url in `target`, authorized with the github token. an
 # api request asks for github's json
 fun begin_get(refresher: *Refresher, run: *hedge_task.Run, length: usize, api: bool) bool {
-    clear_auth(refresher);
-    if (laurel_secret.borrow(refresher.secrets, text.text("github"), use_token,
-        refresher::ptr) != laurel_secret.BORROW_OK) { ret false; }
-    var accept: str = "*/*";
-    if (api) { accept = "application/vnd.github+json"; }
-    refresher.headers[0] = field.Field{name: text.text("accept"), value: text.text(accept),
-        sensitive: false};
-    var request: outbound.Request = outbound.request(method.GET,
-        stored(?refresher.target[0], length));
-    request.headers      = ?refresher.headers[0];
-    request.header_count = 2;
-    ret hedge_task.begin(run, ?refresher.exchange, request) != outbound.INVALID;
+    val url: view.View = stored(?refresher.target[0], length);
+    if (api) { ret github.api(?refresher.github, run, url); }
+    ret github.get(?refresher.github, run, url, "*/*", true);
 }
 
-# the exchange's progress: 1 answered 200, 0 still pending, -1 failed
-fun settle(refresher: *Refresher) i64 {
-    val polled: outbound.Status = outbound.poll(?refresher.exchange, clock.instant());
-    if (polled == outbound.PENDING) { ret 0; }
-    if (polled != outbound.OK)      { ret -1; }
-    ret 1;
-}
-
-# how a finished exchange ended: pending, or a failed step, or none for 200
-fun answered(refresher: *Refresher, what: str, step: *service.Step) bool {
-    val progress: i64 = settle(refresher);
-    if (progress == 0) {
+# whether the request was answered: false with `step` pending, or failed for `what`
+fun answered(refresher: *Refresher, run: *hedge_task.Run, what: str, step: *service.Step)
+    bool {
+    val progress: i64 = github.poll(?refresher.github, run);
+    if (progress == github.PENDING) {
         @step = pending();
         ret false;
     }
-    if (progress < 0) {
-        @step = failed(refresher, what, outbound.cause(?refresher.exchange)::u64);
-        ret false;
-    }
-    val code: u64 = outbound.response(?refresher.exchange).status::u64;
-    if (code != 200) {
-        @step = failed(refresher, what, code);
+    if (progress == github.FAILED) {
+        @step = failed(refresher, what, github.cause(?refresher.github));
         ret false;
     }
     ret true;
-}
-
-fun body_of(refresher: *Refresher) view.View {
-    ret outbound.response(?refresher.exchange).body;
 }
 
 fun parse_body(refresher: *Refresher, output: *json_value.Value) bool {
     fixed.reset(?refresher.heap_state);
-    val body:   view.View                              = body_of(refresher);
-    val parsed: res[json_value.Value, error.JsonError] = parse.parse(body.data::*u8, body.len,
-        ?refresher.heap);
-    if (sel parsed.err) { ret false; }
-    @output = parsed.ok;
-    ret true;
+    ret github.parse_body(?refresher.github, ?refresher.heap, output);
 }
 
 fun find(value: *json_value.Value, name: str) *json_value.Value {
@@ -410,21 +329,19 @@ fun raw(value: *json_value.Value) view.View {
 }
 
 # the release github answered as mach's latest: its vX.Y.Z tag into `version`
-# without the v, and when it was published
-fun latest(refresher: *Refresher, release: *json_value.Value) bool {
-    val name: *json_value.Value = find(release, "tag_name");
-    if (name == nil || name.kind != json_value.STRING) { ret false; }
-    val tag:   view.View = raw(name);
+# without the v
+fun latest(refresher: *Refresher) bool {
+    fixed.reset(?refresher.heap_state);
+    val taken: bool = github.take_release(?refresher.github, ?refresher.heap, "",
+        ?refresher.latest);
+    fixed.reset(?refresher.heap_state);
+    if (!taken) { ret false; }
+    val tag:   view.View = github.tag(?refresher.latest);
     var parts: [3]u64;
     if (tag.len < 2 || tag.len > VERSION_BYTES || tag.data[0]::u8 != 'v') { ret false; }
     val version: view.View = view.view(?tag.data[1], tag.len - 1);
     if (!semver.parse(version, ?parts[0])) { ret false; }
-    refresher.version_len   = copy_setting(?refresher.version[0], VERSION_BYTES, version);
-    refresher.published_len = 0;
-    val at: *json_value.Value = find(release, "published_at");
-    if (at != nil && at.kind == json_value.STRING) {
-        refresher.published_len = copy_setting(?refresher.published[0], MOMENT_BYTES, raw(at));
-    }
+    refresher.version_len = copy_setting(?refresher.version[0], VERSION_BYTES, version);
     ret refresher.version_len != 0;
 }
 
@@ -445,7 +362,6 @@ fun target_done(refresher: *Refresher, b: *text.Buf, length: *usize) bool {
 }
 
 fun start_run(refresher: *Refresher, run: *hedge_task.Run) service.Step {
-    outbound.set_user_agent(outbound.client(run.loop), text.text("machlang.org"));
     var b: text.Buf = text.buf(?refresher.target[0], URL_BYTES);
     text.put(?b, stored(?refresher.api_url[0], refresher.api_url_len));
     text.put_str(?b, "/releases/latest");
@@ -459,17 +375,15 @@ fun start_run(refresher: *Refresher, run: *hedge_task.Run) service.Step {
 
 fun take_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     var step: service.Step;
-    if (!answered(refresher, "mach's latest release could not be fetched", ?step)) { ret step; }
-    var release: json_value.Value;
-    val parsed:  bool = parse_body(refresher, ?release);
-    val found:   bool = parsed && latest(refresher, ?release);
-    outbound.finish(?refresher.exchange);
-    fixed.reset(?refresher.heap_state);
-    clear_auth(refresher);
+    if (!answered(refresher, run, "mach's latest release could not be fetched", ?step)) {
+        ret step;
+    }
+    val found: bool = latest(refresher);
+    github.finish(?refresher.github);
     if (!found) { ret failed(refresher, "mach's latest release has no vX.Y.Z tag", 0); }
     if (deploy.look(refresher.deployer, version_view(refresher),
-        stored(?refresher.published[0], refresher.published_len))) {
-        if (deploy.begin(refresher.deployer, run, ?refresher.exchange)) {
+        github.published(?refresher.latest))) {
+        if (deploy.begin(refresher.deployer, run, github.lend(?refresher.github))) {
             refresher.phase = PHASE_DEPLOY;
             ret pending();
         }
@@ -481,16 +395,16 @@ fun take_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
 # takes railway's answer to the rebuild request, then goes on to the llms
 # files: a refused rebuild is logged and asked again on the next run
 fun take_deploy(refresher: *Refresher, run: *hedge_task.Run) service.Step {
-    val progress: i64 = settle(refresher);
-    if (progress == 0) { ret pending(); }
+    val progress: i64 = github.poll(?refresher.github, run);
+    if (progress == github.PENDING) { ret pending(); }
     var started: bool = false;
-    var cause:   u64  = outbound.cause(?refresher.exchange)::u64;
-    if (progress > 0) {
-        cause = outbound.response(?refresher.exchange).status::u64;
+    var cause:   u64  = github.cause(?refresher.github);
+    if (progress == github.ANSWERED) {
+        cause = 200;
         var root: json_value.Value;
-        started = cause == 200 && parse_body(refresher, ?root) && deploy.accepted(refresher.deployer, ?root);
+        started = parse_body(refresher, ?root) && deploy.accepted(refresher.deployer, ?root);
     }
-    outbound.finish(?refresher.exchange);
+    github.finish(?refresher.github);
     fixed.reset(?refresher.heap_state);
     deploy.settle(refresher.deployer, version_view(refresher), started, cause);
     ret after_release(refresher, run);
@@ -558,15 +472,14 @@ fun source_name(source: *Source) view.View {
     ret stored(?source.name[0], source.name_len);
 }
 
-fun take_listing(refresher: *Refresher) service.Step {
+fun take_listing(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     var step: service.Step;
-    if (!answered(refresher, "doc/language could not be listed", ?step)) { ret step; }
+    if (!answered(refresher, run, "doc/language could not be listed", ?step)) { ret step; }
     var listing:  json_value.Value;
     val parsed:   bool = parse_body(refresher, ?listing);
     val gathered: bool = parsed && gather(refresher, ?listing);
-    outbound.finish(?refresher.exchange);
+    github.finish(?refresher.github);
     fixed.reset(?refresher.heap_state);
-    clear_auth(refresher);
     if (!gathered) { ret failed(refresher, "doc/language's listing is not a directory", 0); }
     refresher.fetched    = 0;
     refresher.source_len = 0;
@@ -593,12 +506,13 @@ fun next_file(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     ret pending();
 }
 
-fun take_file(refresher: *Refresher) service.Step {
+fun take_file(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     var step: service.Step;
-    if (!answered(refresher, "a doc/language file could not be fetched", ?step)) { ret step; }
-    val body: view.View = body_of(refresher);
+    if (!answered(refresher, run, "a doc/language file could not be fetched", ?step)) {
+        ret step;
+    }
+    val body: view.View = github.body(?refresher.github);
     if (body.len > SOURCE_BYTES - refresher.source_len) {
-        outbound.finish(?refresher.exchange);
         ret failed(refresher, "doc/language is too large", 0);
     }
     val source: *Source = ?refresher.files[refresher.fetched];
@@ -610,8 +524,7 @@ fun take_file(refresher: *Refresher) service.Step {
         i                                 = i + 1;
     }
     refresher.source_len = refresher.source_len + body.len;
-    outbound.finish(?refresher.exchange);
-    clear_auth(refresher);
+    github.finish(?refresher.github);
     refresher.fetched = refresher.fetched + 1;
     refresher.phase   = PHASE_NEXT;
     ret pending();
@@ -761,13 +674,13 @@ fun step(state: ptr, run: *hedge_task.Run) service.Step {
     if (run.sequence != refresher.sequence) {
         refresher.sequence = run.sequence;
         refresher.phase    = PHASE_START;
-        clear_auth(refresher);
+        github.finish(?refresher.github);
     }
     if (refresher.phase == PHASE_START)    { ret start_run(refresher, run); }
     if (refresher.phase == PHASE_RELEASE)  { ret take_release(refresher, run); }
-    if (refresher.phase == PHASE_LISTING)  { ret take_listing(refresher); }
+    if (refresher.phase == PHASE_LISTING)  { ret take_listing(refresher, run); }
     if (refresher.phase == PHASE_NEXT)     { ret next_file(refresher, run); }
-    if (refresher.phase == PHASE_FETCHING) { ret take_file(refresher); }
+    if (refresher.phase == PHASE_FETCHING) { ret take_file(refresher, run); }
     if (refresher.phase == PHASE_DEPLOY)   { ret take_deploy(refresher, run); }
     ret finish_run(refresher, run);
 }

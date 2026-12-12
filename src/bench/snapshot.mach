@@ -339,6 +339,16 @@ fun put_components(builder: *Builder, value: *json_value.Value) Ref {
     ret Ref{off: start::u32, len: (builder.at - start)::u32};
 }
 
+# the run a record names, among those added
+fun run_named(data: *u8, head: *Header, name: view.View) opt[usize] {
+    var i: usize = 0;
+    for (i < head.runs::usize) {
+        if (same(string(data, run(data, i).name), name)) { ret opt[usize].some{i}; }
+        i = i + 1;
+    }
+    ret opt[usize].none{};
+}
+
 # the run a record belongs to, added on its first record
 fun run_of(builder: *Builder, head: *Header, record: *json_value.Value) usize {
     val data: *u8       = builder.base;
@@ -347,11 +357,9 @@ fun run_of(builder: *Builder, head: *Header, record: *json_value.Value) usize {
         refuse(builder, "a record names no run");
         ret 0;
     }
-    var i: usize = 0;
-    for (i < head.runs::usize) {
-        if (same(string(data, run(data, i).name), name)) { ret i; }
-        i = i + 1;
-    }
+    val known: opt[usize] = run_named(data, head, name);
+    if (sel known.some) { ret known.some; }
+    val i: usize = head.runs::usize;
     if (i == MAX_RUNS) {
         refuse(builder, "results.json holds too many runs");
         ret 0;
@@ -374,8 +382,7 @@ fun run_of(builder: *Builder, head: *Header, record: *json_value.Value) usize {
 }
 
 # the column a record belongs to within its run, added on its first record.
-# columns arrive grouped by run, as mach-bench writes one run after another,
-# so a run's columns are contiguous; a run that comes back after another is refused
+# the records are taken run by run, so a run's columns are contiguous
 fun column_of(builder: *Builder, head: *Header, owner: usize, record: *json_value.Value) usize {
     val data:    *u8       = builder.base;
     val item:    *Run      = run(data, owner);
@@ -388,10 +395,6 @@ fun column_of(builder: *Builder, head: *Header, owner: usize, record: *json_valu
         i = i + 1;
     }
     if (item.count == 0) { item.first = head.columns; }
-    or ((item.first + item.count) != head.columns) {
-        refuse(builder, "a run's records are not contiguous");
-        ret 0;
-    }
     i = head.columns::usize;
     if (i == MAX_COLUMNS) {
         refuse(builder, "results.json holds too many columns");
@@ -467,6 +470,24 @@ fun kernel_of(builder: *Builder, head: *Header, record: *json_value.Value) usize
     ret i;
 }
 
+# one record's time, into its column of its run
+fun take(builder: *Builder, head: *Header, owner: usize, record: *json_value.Value) {
+    val col: usize = column_of(builder, head, owner, record);
+    if (!builder.ok) { ret; }
+    val kern: usize = kernel_of(builder, head, record);
+    if (!builder.ok) { ret; }
+    if (flag(field(record, "absent"))) {
+        @cell_ref(builder.base, col, kern) = ABSENT;
+        ret;
+    }
+    var ns: f64 = 0.0;
+    if (!number(field(record, "ns"), ?ns) || ns <= 0.0) {
+        refuse(builder, "a measured record has no time");
+        ret;
+    }
+    @cell_ref(builder.base, col, kern) = ns;
+}
+
 # build a snapshot of a release's results into `output`
 # ---
 # doc:       results.json
@@ -508,26 +529,23 @@ pub fun build(doc: view.View, release: view.View, published: view.View, page: vi
     head.release   = put_bytes(?builder, release);
     head.published = put_bytes(?builder, published);
     head.page      = put_bytes(?builder, page);
+    # the runs first, in the order they first appear, then each run's records,
+    # so the records may come in any order
     var i: usize = 0;
     for (i < records.count && builder.ok) {
-        val record: *json_value.Value = ?records.children[i];
+        run_of(?builder, head, ?records.children[i]);
         i = i + 1;
-        val owner: usize = run_of(?builder, head, record);
-        if (!builder.ok) { brk; }
-        val col: usize = column_of(?builder, head, owner, record);
-        if (!builder.ok) { brk; }
-        val kern: usize = kernel_of(?builder, head, record);
-        if (!builder.ok) { brk; }
-        if (flag(field(record, "absent"))) {
-            @cell_ref(output, col, kern) = ABSENT;
-            cnt;
+    }
+    var owner: usize = 0;
+    for (owner < head.runs::usize && builder.ok) {
+        val name: view.View = string(output, run(output, owner).name);
+        i = 0;
+        for (i < records.count && builder.ok) {
+            val record: *json_value.Value = ?records.children[i];
+            i = i + 1;
+            if (same(raw(field(record, "run")), name)) { take(?builder, head, owner, record); }
         }
-        var ns: f64 = 0.0;
-        if (!number(field(record, "ns"), ?ns) || ns <= 0.0) {
-            refuse(?builder, "a measured record has no time");
-            brk;
-        }
-        @cell_ref(output, col, kern) = ns;
+        owner = owner + 1;
     }
     if (builder.ok && head.runs == 0) { refuse(?builder, "results.json holds no records"); }
     var r: usize = 0;
