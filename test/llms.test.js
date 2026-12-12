@@ -241,5 +241,5 @@ test("a HEAD answers as its GET, without the body", SERVER, async () => {
 test("the health check reports the release the llms files are for", SERVER, async () => {
   await ready("/llms.txt");
   const res = await get("/healthz");
-  assert.match(res.body, new RegExp(`\\nllms_version ${RELEASE.replace(/\./g, "\\.")}\\nllms_age_seconds \\d+\\nperformance_version (none|v[\\d.]+)\\nmach_version [\\d.]+\\n$`));
+  assert.match(res.body, new RegExp(`\\nllms_version ${RELEASE.replace(/\./g, "\\.")}\\nllms_age_seconds \\d+\\nperformance_version (none|v\\S+)\\nmach_version [\\d.]+\\nstd_version [\\d.]+\\n$`));
 });

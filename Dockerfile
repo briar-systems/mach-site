@@ -7,8 +7,8 @@
 # deployment that is serving stays.
 #
 # build: installs the latest mach release and fetches the same release built
-# for wasi, realizes the dependencies mach.toml pins, builds the server in
-# release and runs its tests. generate: fetches mach's guide for every release
+# for wasi, realizes the dependencies mach.toml pins with std moved to its
+# latest release, builds the server in release and runs its tests. generate: fetches mach's guide for every release
 # that has one and builds the docs pages from them, builds the news pages, the
 # home page's latest items and the sitemap, builds the site's half of
 # llms.txt and llms-full.txt from the newest, which the server completes with
@@ -16,7 +16,8 @@
 # against and runs the playground's tests on that compiler. static: public/
 # with what was generated and the playground's compiler, precompressed. the
 # final image holds the server, its configuration, public/, the llms
-# templates, the release it was built on and the CA bundle, and nothing else.
+# templates, the mach and std releases it was built on and the CA bundle, and
+# nothing else.
 
 FROM debian:bookworm-slim AS build
 RUN apt-get update \
@@ -33,7 +34,18 @@ RUN set -eu; \
     mach info
 WORKDIR /src
 COPY mach.toml ./
-RUN mach dep pull . && mach dep verify .
+# std is the newest mach-std release, named by its SHA256SUMS the way mach's
+# is, in place of the committed pin, which only a checkout builds against. a
+# release the site does not build on fails this build, and the deployment that
+# is serving stays
+ADD https://github.com/briar-systems/mach-std/releases/latest/download/SHA256SUMS /opt/std-SHA256SUMS
+RUN set -eu; \
+    std=$(sed -n 's/^[0-9a-f]*  std-\([0-9]*\.[0-9]*\.[0-9]*\)-.*/\1/p' /opt/std-SHA256SUMS | sort -u); \
+    [ "$(printf '%s\n' "$std" | wc -l)" = 1 ] && [ -n "$std" ] || { echo "mach-std's latest SHA256SUMS names no one release" >&2; exit 1; }; \
+    mach project set . "dep.std.ref=tag/v$std"; \
+    mach dep pull . && mach dep update . std && mach dep verify .; \
+    mach project get dep/std project.version > /opt/std-version; \
+    test "$(cat /opt/std-version)" = "$std"
 COPY src src
 RUN mach build . --profile release && mach test . --timeout 5m
 COPY hedge.toml ./
@@ -81,8 +93,9 @@ COPY --from=build /src/out/linux-x86_64/release/bin/site ./site
 COPY --from=build /src/hedge.toml ./hedge.toml
 COPY --from=static /src/public ./public
 COPY --from=generate /out/ ./out/llms/
-# the release the image was built on, which /healthz reports
+# the mach and std releases the image was built on, which /healthz reports
 COPY --from=build /opt/mach/version ./mach-version
+COPY --from=build /opt/std-version ./std-version
 USER 65534:65534
 ENV LISTEN=0.0.0.0:8080
 EXPOSE 8080

@@ -1,6 +1,6 @@
-# the mach release the image was built on, which /healthz reports
+# the mach and std releases the image was built on, which /healthz reports
 #
-# the image's build writes the release's version, as 8.2.1, to a file beside
+# the image's build writes each release's version, as 8.2.1, to a file beside
 # the server. on a checkout there is none, and the release reported is empty.
 
 use site.semver;
@@ -18,7 +18,7 @@ use std.types.view;
 val PATH_BYTES:    usize = 512;
 val VERSION_BYTES: usize = 32;
 
-pub rec Image {
+pub rec Release {
     release:     [VERSION_BYTES]u8;
     release_len: usize;
 }
@@ -35,7 +35,7 @@ fun trimmed(data: *u8, len: usize) view.View {
 # image: storage, live until the process has stopped
 # path:  the file the build writes
 # ret:   false when the file exists and does not hold a release
-pub fun load(image: *Image, path: view.View) bool {
+pub fun load(image: *Release, path: view.View) bool {
     image.release_len = 0;
     var name: [PATH_BYTES]u8;
     if (path.len == 0 || path.len >= PATH_BYTES) { ret false; }
@@ -76,6 +76,6 @@ pub fun load(image: *Image, path: view.View) bool {
 }
 
 # the release, empty when the image holds none
-pub fun release(image: *Image) view.View {
+pub fun release(image: *Release) view.View {
     ret view.view((?image.release[0])::*char, image.release_len);
 }

@@ -53,7 +53,8 @@ pub rec State {
     refresher: *refresh.Refresher;
     llms:      *llms_refresh.Refresher;
     bench:     *bench_refresh.Refresher;
-    image:     *image.Image;
+    mach:      *image.Release;
+    std:       *image.Release;
     secrets:   laurel_secret.Source;
 }
 
@@ -412,8 +413,17 @@ fun put_bench_health(b: *text.Buf, refresher: *bench_refresh.Refresher) {
     bench_refresh.release(refresher, ?lease);
 }
 
+# one line naming a release the image was built on, or none
+fun put_release(b: *text.Buf, name: str, release: *image.Release) {
+    text.put_str(b, name);
+    val built: view.View = image.release(release);
+    if (built.len == 0) { text.put_str(b, "none"); }
+    or                  { text.put(b, built); }
+    text.put_byte(b, '\n');
+}
+
 # GET /healthz: the process is serving, how old the catalog is, which release
-# the llms files are for, and the mach release the image was built on
+# the llms files are for, and the mach and std releases the image was built on
 pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.Result {
     @slot = nil;
     val state: *State = ctx::*State;
@@ -451,11 +461,8 @@ pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.
         or { text.put_str(?b, "catalog_generated none\n"); }
         text.put(?b, llms_health);
         text.put(?b, bench_health);
-        text.put_str(?b, "mach_version ");
-        val built: view.View = image.release(state.image);
-        if (built.len == 0) { text.put_str(?b, "none"); }
-        or                  { text.put(?b, built); }
-        text.put_byte(?b, '\n');
+        put_release(?b, "mach_version ", state.mach);
+        put_release(?b, "std_version ", state.std);
         if (pass == 0 && !arena_text(request_context, ?b)) {
             ret handler.fail(internal("storage was refused"));
         }
