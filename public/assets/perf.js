@@ -460,13 +460,15 @@
         data.langs.forEach(function (l, li) {
           if (seenCounts[li] === shownRuns.length) { footMin = Math.min(footMin, Math.exp(logSums[li] / shownRuns.length)); }
         });
+        // a geomean over the runs that measured the language, starred only when that is all of them
         data.langs.forEach(function (l, li) {
           var complete = seenCounts[li] === shownRuns.length;
           var td = el("td", "perf-ov-cell" + (complete && Math.exp(logSums[li] / shownRuns.length) <= footMin * 1.005 ? " is-best" : ""));
-          if (complete) {
-            var gm = Math.exp(logSums[li] / shownRuns.length);
+          if (seenCounts[li] > 0) {
+            var gm = Math.exp(logSums[li] / seenCounts[li]);
             var gmNums = el("div", "perf-ov-nums");
             gmNums.appendChild(el("span", "perf-ov-val", formatRatio(gm)));
+            if (!complete) { gmNums.appendChild(el("span", "perf-ov-cov", seenCounts[li] + "/" + shownRuns.length + " runs")); }
             td.appendChild(gmNums);
             var track = el("span", "perf-micro-track");
             var barCls = "perf-micro-bar" + (data.subject === l.lang ? " is-subject" : l.reference ? " is-base" : "");
@@ -475,7 +477,7 @@
             track.appendChild(bar);
             td.appendChild(track);
           } else {
-            td.appendChild(el("span", "perf-na", seenCounts[li] + "/" + shownRuns.length + " runs"));
+            td.appendChild(el("span", "perf-na", "-"));
           }
           ftr.appendChild(td);
         });
@@ -724,7 +726,7 @@
             }
           } else if (ns === -1) {
             var na = el("span", "perf-na", "n/a");
-            na.title = "not expressible in " + col.title;
+            na.title = col.satOut || (col.why && col.why[k]) || "not expressible in " + col.title;
             td.appendChild(na);
           } else {
             td.appendChild(el("span", "perf-na", "-"));
@@ -879,7 +881,8 @@
       var dl = el("dl", "perf-toolchains");
       var seenTool = {};
       run.cols.forEach(function (col) {
-        var full = col.toolchain + (col.components ? ", " + col.components : "");
+        // a language that sat the run out shows why in place of a toolchain
+        var full = col.satOut ? "absent: " + col.satOut : col.toolchain + (col.components ? ", " + col.components : "");
         var key = col.lang + "|" + full;
         if (seenTool[key]) { return; }
         seenTool[key] = true;

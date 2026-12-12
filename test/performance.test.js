@@ -165,17 +165,20 @@ function checkOverview(page, doc) {
         `${run}: ${lang} ${fixed(value)}`);
     });
   }
-  // the geomean across runs, only for a language measured in every run
+  // the geomean across the runs that measured each language, with their count when that is not every run
   const foot = page.match(/<tr class="perf-geomean-row">.*?<\/tr>/)[0];
   const feet = [...foot.matchAll(/<td class="perf-ov-cell[^"]*">(.*?)<\/td>/g)].map((c) => c[1]);
   assert.ok(foot.includes('<td class="perf-ov-cell is-best">'), "the lowest geomean across runs is starred");
   m.langs.forEach((lang, i) => {
     const seen = logs.get(lang);
-    if (seen.length === m.runs.length) {
-      const value = Math.exp(seen.reduce((x, y) => x + y, 0) / seen.length);
-      assert.ok(feet[i].includes(`<span class="perf-ov-val">${fixed(value)}</span>`), `${lang} across runs ${fixed(value)}`);
-    } else {
-      assert.ok(feet[i].includes(`<span class="perf-na">${seen.length}/${m.runs.length} runs</span>`), `${lang} in ${seen.length} runs`);
+    if (!seen.length) {
+      assert.ok(feet[i].includes('<span class="perf-na">-</span>'), `${lang} in no run`);
+      return;
+    }
+    const value = Math.exp(seen.reduce((x, y) => x + y, 0) / seen.length);
+    assert.ok(feet[i].includes(`<span class="perf-ov-val">${fixed(value)}</span>`), `${lang} across runs ${fixed(value)}`);
+    if (seen.length < m.runs.length) {
+      assert.ok(feet[i].includes(`<span class="perf-ov-cov">${seen.length}/${m.runs.length} runs</span>`), `${lang} in ${seen.length} runs`);
     }
   });
   return m;
@@ -258,8 +261,8 @@ test("every measured language is shown side by side, with partial coverage and a
   const page = (await get("/performance/")).body;
   const m = checkOverview(page, LANGUAGES);
   assert.deepEqual(m.langs, ["c", "mach", "rust", "go", "zig"]);
-  // zig was measured on one of two runs, so cross-run geomean refuses to average it
-  assert.ok(page.includes('<span class="perf-na">1/2 runs</span>'), "partial coverage is stated honestly");
+  // zig was measured on one of two runs, so its cross-run geomean covers that run and says so
+  assert.ok(page.includes('<span class="perf-ov-cov">1/2 runs</span>'), "partial coverage is stated honestly");
   const linux = (await get(`/performance/?run=${encodeURIComponent(GCC)}`)).body;
   assert.match(linux, /<h2 id="perf-run-title">Linux x86-64 · gcc/);
   checkKernel(linux, m, GCC, "rust", "release", "result_chain");

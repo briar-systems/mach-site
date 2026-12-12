@@ -7,9 +7,9 @@
 # groups, and one time per column and kernel. site.bench.compare reads the
 # comparisons from it.
 #
-# the layout is a header, then fixed tables of runs, columns, kernels and
-# groups, then the times, then the strings, all in one position-independent
-# block. every table sits at an 8-byte boundary, so the block must start at one.
+# the layout is a header, then fixed tables of runs, columns, kernels,
+# groups and absences, then the times, then the strings, all in one
+# position-independent block. every table sits at an 8-byte boundary, so the block must start at one.
 
 use json.decode;
 use json.error;
@@ -34,6 +34,8 @@ pub val MAX_RUNS:    usize = 64;
 pub val MAX_COLUMNS: usize = 256;
 pub val MAX_KERNELS: usize = 512;
 pub val MAX_GROUPS:  usize = 64;
+# kernel absences in columns that measured the run, each with its reason
+pub val MAX_ABSENCES: usize = 4096;
 
 # a cell no record filled, and one whose language declares the kernel absent
 pub val MISSING: f64 = -2.0;
@@ -50,6 +52,7 @@ pub rec Header {
     columns:   u32;
     kernels:   u32;
     groups:    u32;
+    absences:  u32;
     records:   u32;
     release:   Ref;
     published: Ref;
@@ -81,9 +84,11 @@ pub rec Column {
     label:      Ref;
     toolchain:  Ref;
     components: Ref;
-    run:        u32;
-    reference:  bool;
-    baseline:   bool;
+    # why the language sat the whole run out, empty when it was measured
+    sat_out:   Ref;
+    run:       u32;
+    reference: bool;
+    baseline:  bool;
 }
 
 pub rec Kernel {
@@ -95,6 +100,13 @@ pub rec Kernel {
 pub rec Group {
     name: Ref;
     tier: Ref;
+}
+
+# a kernel a measured column declares absent, and why
+pub rec Absence {
+    column: u32;
+    kernel: u32;
+    reason: Ref;
 }
 
 fun align8(value: usize) usize {
@@ -117,8 +129,12 @@ fun groups_at() usize {
     ret align8(kernels_at() + MAX_KERNELS * $size_of(Kernel));
 }
 
-fun cells_at() usize {
+fun absences_at() usize {
     ret align8(groups_at() + MAX_GROUPS * $size_of(Group));
+}
+
+fun cells_at() usize {
+    ret align8(absences_at() + MAX_ABSENCES * $size_of(Absence));
 }
 
 fun strings_at() usize {
@@ -149,6 +165,10 @@ pub fun group(data: *u8, index: usize) *Group {
     ret ?((?data[groups_at()])::*Group)[index];
 }
 
+fun absence(data: *u8, index: usize) *Absence {
+    ret ?((?data[absences_at()])::*Absence)[index];
+}
+
 fun cell_ref(data: *u8, col: usize, kern: usize) *f64 {
     ret ?((?data[cells_at()])::*f64)[col * MAX_KERNELS + kern];
 }
@@ -156,6 +176,21 @@ fun cell_ref(data: *u8, col: usize, kern: usize) *f64 {
 # a column's time for a kernel in nanoseconds, MISSING or ABSENT
 pub fun cell(data: *u8, col: usize, kern: usize) f64 {
     ret @cell_ref(data, col, kern);
+}
+
+# why a column has no time for a kernel it declares absent: the reason its
+# language sat the run out, else the reason it gave for the kernel, else empty
+pub fun reason(data: *u8, col: usize, kern: usize) view.View {
+    val c: *Column = column(data, col);
+    if (c.sat_out.len != 0) { ret string(data, c.sat_out); }
+    val head: *Header = data::*Header;
+    var i:    usize   = 0;
+    for (i < head.absences::usize) {
+        val a: *Absence = absence(data, i);
+        if (a.column::usize == col && a.kernel::usize == kern) { ret string(data, a.reason); }
+        i = i + 1;
+    }
+    ret view.view(nil, 0);
 }
 
 pub fun string(data: *u8, value: Ref) view.View {
@@ -364,9 +399,14 @@ fun column_of(builder: *Builder, head: *Header, owner: usize, record: *json_valu
     c.label      = put_string(builder, field(record, "label"));
     c.toolchain  = put_string(builder, field(record, "toolchain"));
     c.components = put_components(builder, field(record, "components"));
-    c.run        = owner::u32;
-    c.reference  = flag(field(record, "reference"));
-    c.baseline   = builder.ok && same_text(string(data, c.role), "baseline");
+    c.sat_out    = empty_ref();
+    # a language with no toolchain sat the run out, for the reason its records give
+    if (c.toolchain.len == 0 && flag(field(record, "absent"))) {
+        c.sat_out = put_string(builder, field(record, "reason"));
+    }
+    c.run       = owner::u32;
+    c.reference = flag(field(record, "reference"));
+    c.baseline  = builder.ok && same_text(string(data, c.role), "baseline");
     if (c.reference && !item.has_reference) {
         item.reference     = i::u32;
         item.has_reference = true;
@@ -434,6 +474,17 @@ fun take(builder: *Builder, head: *Header, owner: usize, record: *json_value.Val
     if (!builder.ok) { ret; }
     if (flag(field(record, "absent"))) {
         @cell_ref(builder.base, col, kern) = ABSENT;
+        val why: *json_value.Value = field(record, "reason");
+        if (column(builder.base, col).sat_out.len != 0 || why == nil || why.kind == json_value.NULL) { ret; }
+        if (head.absences::usize == MAX_ABSENCES) {
+            refuse(builder, "results.json holds too many absences");
+            ret;
+        }
+        val a: *Absence = absence(builder.base, head.absences::usize);
+        a.column      = col::u32;
+        a.kernel      = kern::u32;
+        a.reason      = put_string(builder, why);
+        head.absences = head.absences + 1;
         ret;
     }
     var ns: f64 = 0.0;
@@ -481,6 +532,7 @@ pub fun build(doc: view.View, release: view.View, published: view.View, page: vi
     head.columns   = 0;
     head.kernels   = 0;
     head.groups    = 0;
+    head.absences  = 0;
     head.records   = records.count::u32;
     head.release   = put_bytes(?builder, release);
     head.published = put_bytes(?builder, published);
