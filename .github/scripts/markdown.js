@@ -136,8 +136,9 @@ function render(markdown, where, href, { titled = true } = {}) {
       const quoted = [];
       while (i < lines.length && lines[i].startsWith(">")) { quoted.push(lines[i].replace(/^> ?/, "")); i++; }
       const m = /^\*\*([^*]+?):?\*\*:?\s*(.*)$/.exec(quoted.join(" "));
-      if (!m) { throw new Error(where + ": a quote opens with its label in bold, as `> **Note:** ...`"); }
-      out.push('<div class="callout note"><span class="callout-label">' + esc(m[1]) + "</span><p>" + inline(m[2], at) + "</p></div>");
+      // a quote with no bold label is the same callout, unlabelled
+      if (m) { out.push('<div class="callout note"><span class="callout-label">' + esc(m[1]) + "</span><p>" + inline(m[2], at) + "</p></div>"); }
+      else { out.push('<div class="callout note"><p>' + inline(quoted.join(" "), at) + "</p></div>"); }
     } else if (/^\s*([-*]|\d+\.) /.test(line)) {
       out.push(list(line.search(/\S/)));
     } else if (line.startsWith("|")) {

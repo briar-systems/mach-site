@@ -52,6 +52,7 @@ test("lists, tables and callouts", () => {
     '<div class="table-wrap"><table>\n<thead><tr><th>a</th><th>b</th></tr></thead>\n<tbody>\n<tr><td><code>x|y</code></td><td>2</td></tr>\n</tbody>\n</table></div>',
   );
   assert.equal(page("> **Note:** Careful with `x`.").html, '<div class="callout note"><span class="callout-label">Note</span><p>Careful with <code>x</code>.</p></div>');
+  assert.equal(page("> A plain `quote`.").html, '<div class="callout note"><p>A plain <code>quote</code>.</p></div>');
 });
 
 test("a malformed page is refused, naming what is wrong", () => {
@@ -59,7 +60,6 @@ test("a malformed page is refused, naming what is wrong", () => {
   assert.throws(() => docs.render("# Title\n\n## Part", "x.md"), /lead paragraph/);
   assert.throws(() => page("## Same\n\n## Same"), /two headings/);
   assert.throws(() => page("```mach\nret 1;"), /never closed/);
-  assert.throws(() => page("> a plain quote"), /label in bold/);
   assert.throws(() => page("| a |\n| b |"), /header row/);
   assert.throws(() => page("```mach partial\nret 1;\n```"), /fragment/);
   assert.throws(() => page("```mach fragment extra\nret 1;\n```"), /fragment/);
