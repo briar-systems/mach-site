@@ -22,6 +22,7 @@ function pages() {
       { name: "not found", at: "/", html: read("public/404.html"), current: null },
       { name: "playground", at: "/playground/", html: read("public/playground/index.html"), current: "playground" },
       { name: "ecosystem", at: "/ecosystem/", html: read("src/web/ecosystem.html"), current: "ecosystem" },
+      { name: "performance", at: "/performance/", html: read("src/web/performance.html"), current: "performance" },
       { name: "docs", at: "/docs/", html: fs.readFileSync(path.join(out, "types.html"), "utf8"), current: "docs" },
       { name: "docs of an older release", at: "/docs/7.3/", html: fs.readFileSync(path.join(out, "7.3", "types.html"), "utf8"), current: "docs" },
     ];
@@ -54,7 +55,7 @@ test("every page carries the same header", () => {
   for (const page of all.slice(1)) {
     assert.equal(shared(page), shared(all[0]), page.name);
   }
-  assert.match(shared(all[0]), /^<nav class="nav"><div class="nav-inner"><a href="\/" class="brand"><mark><span>mach<\/span><\/a><div class="nav-links"><a href="\/docs\/">docs<\/a><a href="\/playground\/">playground<\/a><a href="\/ecosystem\/">ecosystem<\/a>/);
+  assert.match(shared(all[0]), /^<nav class="nav"><div class="nav-inner"><a href="\/" class="brand"><mark><span>mach<\/span><\/a><div class="nav-links"><a href="\/docs\/">docs<\/a><a href="\/playground\/">playground<\/a><a href="\/ecosystem\/">ecosystem<\/a><a href="\/performance\/">performance<span class="nav-badge" data-performance-badge><\/span><\/a>/);
 });
 
 test("a page marks its own link and no other", () => {

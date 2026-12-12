@@ -4,8 +4,9 @@
 # everything the application owns lives in one Site record, which the executable
 # owns for the life of the process. hedge serves every static file itself, so
 # only the routes below ever enter laurel: the ecosystem page and its json, the
-# webhook that refreshes it, llms.txt and llms-full.txt, and the health check
-# that reports how current the catalog and the llms files are.
+# webhook that refreshes it, llms.txt and llms-full.txt, the performance page
+# and its json, and the health check that reports how current the catalog, the
+# llms files and the performance results are.
 
 use graft.host;
 use hedge_task: hedge.task;
@@ -23,6 +24,7 @@ use laurel.provider;
 use laurel.router;
 use laurel_secret: laurel.secret;
 use laurel.security;
+use bench_refresh: site.bench.refresh;
 use site.catalog.refresh;
 use site.deploy;
 use llms_refresh: site.llms.refresh;
@@ -46,9 +48,11 @@ use std.types.view;
 val MAX_ACTIVE_REQUESTS: usize = 256;
 # the provider set holds one entry, the one graft supplies
 val PROVIDER_COUNT: usize = 1;
-val ROUTE_COUNT:    usize = 13;
-val SEGMENT_COUNT:  usize = 32;
-val SETTING_BYTES:  usize = 512;
+val ROUTE_COUNT:    usize = 19;
+val SEGMENT_COUNT:  usize = 48;
+# the catalog, the llms files and the performance results
+val SERVICE_COUNT: usize = 3;
+val SETTING_BYTES: usize = 512;
 # the file the catalog is kept in across restarts, a path on a volume. unset
 # keeps none
 val SNAPSHOT_VARIABLE: str = "ECOSYSTEM_SNAPSHOT_PATH";
@@ -66,7 +70,7 @@ pub rec Site {
     stack:          middleware.Stack;
     entries:        [PROVIDER_COUNT]provider.Provider;
     providers:      provider.Set;
-    services:       [2]lifecycle.Lifecycle;
+    services:       [SERVICE_COUNT]lifecycle.Lifecycle;
     controller:     lifecycle.Controller;
     headers:        security.HeadersPolicy;
     errors:         error.Default;
@@ -88,9 +92,12 @@ pub rec Site {
     built:       [SETTING_BYTES]u8;
     service:     [SETTING_BYTES]u8;
     environment: [SETTING_BYTES]u8;
+    # what the performance settings read into
+    release_url: [SETTING_BYTES]u8;
     state:       handlers.State;
     refresher:   refresh.Refresher;
     llms:        llms_refresh.Refresher;
+    bench:       bench_refresh.Refresher;
     deployer:    deploy.Deployer;
     app:         app.App;
 }
@@ -234,6 +241,27 @@ fun llms_start(ctx: ptr) res[lifecycle.CallbackStatus, view.View] {
     ret done();
 }
 
+# registers the performance refresh once hedge has started the application,
+# and before any worker serves
+fun bench_start(ctx: ptr) res[lifecycle.CallbackStatus, view.View] {
+    val site:     *Site = ctx::*Site;
+    var settings: bench_refresh.Settings;
+    if (!setting(site, "performance.release_url", ?site.release_url[0], ?settings.release_url)) {
+        ret failed("the performance settings could not be read");
+    }
+    if (settings.release_url.len == 0) { ret failed("performance.release_url must be set"); }
+    var period: [SETTING_BYTES]u8;
+    var digits: view.View;
+    if (!setting(site, "performance.period_seconds", ?period[0], ?digits)
+        || !number(digits, ?settings.period_seconds)) {
+        ret failed("performance.period_seconds must be a whole number of seconds");
+    }
+    if (!bench_refresh.start(?site.bench, site.facility, settings, site.state.secrets)) {
+        ret failed("the performance refresh could not be registered");
+    }
+    ret done();
+}
+
 fun tasks_ready(ctx: ptr) lifecycle.Readiness {
     ret lifecycle.READY_NOW;
 }
@@ -282,6 +310,7 @@ pub fun assemble(site: *Site, setup: *host.Setup, facility: *hedge_task.Tasks) b
     site.facility        = facility;
     site.state.refresher = ?site.refresher;
     site.state.llms      = ?site.llms;
+    site.state.bench     = ?site.bench;
     site.state.deployer  = ?site.deployer;
 
     val ctx: ptr = (?site.state)::ptr;
@@ -309,6 +338,18 @@ pub fun assemble(site: *Site, setup: *host.Setup, facility: *hedge_task.Tasks) b
     site.routes[11] = route(method.HEAD, "/llms.txt", "llms.head", handlers.llms, nil, ctx);
     site.routes[12] = route(method.HEAD, "/llms-full.txt", "llms.full.head",
         handlers.llms_full, nil, ctx);
+    site.routes[13] = route(method.GET, "/performance", "performance.moved",
+        handlers.performance_moved, nil, ctx);
+    site.routes[14] = route(method.GET, "/performance/", "performance.page",
+        handlers.performance_page, nil, ctx);
+    site.routes[15] = route(method.GET, "/performance.json", "performance.json",
+        handlers.performance_json, nil, ctx);
+    site.routes[16] = route(method.HEAD, "/performance", "performance.moved.head",
+        handlers.performance_moved, nil, ctx);
+    site.routes[17] = route(method.HEAD, "/performance/", "performance.page.head",
+        handlers.performance_page, nil, ctx);
+    site.routes[18] = route(method.HEAD, "/performance.json", "performance.json.head",
+        handlers.performance_json, nil, ctx);
     val compiled: router.Compile = router.compile(?site.matcher, ?site.routes[0], ROUTE_COUNT,
         router.Storage{specifications: ?site.specifications[0],
         specification_cap:  ROUTE_COUNT, compiled_routes: ?site.compiled[0],
@@ -325,13 +366,17 @@ pub fun assemble(site: *Site, setup: *host.Setup, facility: *hedge_task.Tasks) b
     if (secrets == nil || site.settings == nil) { ret false; }
     site.state.secrets = @(secrets::*laurel_secret.Source);
 
-    # both refreshes are tasks of the facility, so they are ready, drained and
+    # every refresh is a task of the facility, so they are ready, drained and
     # stopped alike
     site.services[0] = lifecycle.Lifecycle{ctx: site::ptr, start: catalog_start,
         ready: tasks_ready, drain: tasks_drain, stop: tasks_stop};
     site.services[1] = lifecycle.Lifecycle{ctx: site::ptr, start: llms_start,
         ready: tasks_ready, drain: tasks_drain, stop: tasks_stop};
-    if (!lifecycle.init(?site.controller, ?site.services[0], 2, 2)) { ret false; }
+    site.services[2] = lifecycle.Lifecycle{ctx: site::ptr, start: bench_start,
+        ready: tasks_ready, drain: tasks_drain, stop: tasks_stop};
+    if (!lifecycle.init(?site.controller, ?site.services[0], SERVICE_COUNT, SERVICE_COUNT)) {
+        ret false;
+    }
     if (!error.initialize_default(?site.errors, setup.limits, 512)) { ret false; }
     if (!observability.init_vocabulary(?site.vocabulary, nil, 0))   { ret false; }
     site.observer = observability.Observer{ctx: nil, start: ignore_start,
@@ -350,7 +395,7 @@ pub fun assemble(site: *Site, setup: *host.Setup, facility: *hedge_task.Tasks) b
                 handler_timeout:         opt[duration.Duration].none{},
                 max_providers:           PROVIDER_COUNT,
                 max_provider_key_bytes:  32,
-                max_background_services: 2
+                max_background_services: SERVICE_COUNT
             },
             trust_proxy:  false,
             panic_policy: middleware.PANIC_ABORT

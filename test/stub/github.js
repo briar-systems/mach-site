@@ -7,8 +7,12 @@
 // answers mach's latest release, MACH_TAG, published long ago, and
 // doc/language at its tag from test/stub/language/. POST /mach/releases/<tag>
 // publishes a release now and makes it the latest, so a test can make one
-// appear while the server runs. every route but the listing requires the
-// bearer token given.
+// appear while the server runs. under /bench/api it answers mach-bench's latest
+// release, BENCH_TAG, whose results.json asset downloads from /bench/download/
+// through a redirect to /bench/blob/, as github's storage answers it, from
+// test/stub/bench/results.json. the listing and the downloads need no token,
+// and the blob refuses a request that carries one, as the storage host would.
+// every other route requires the bearer token given.
 // usage: node test/stub/github.js <port> <token> <listing.json>
 // it logs one line per request to stdout, so a test can count the calls.
 "use strict";
@@ -23,6 +27,9 @@ let latest = { tag_name: MACH_TAG, published_at: "2026-09-28T05:48:18Z" };
 const LANGUAGE = path.join(__dirname, "language");
 // the tags doc/language is served at: MACH_TAG and every release published since
 const RELEASED = new Set([MACH_TAG]);
+
+const BENCH_TAG = "v0.6.1";
+const BENCH_RESULTS = path.join(__dirname, "bench", "results.json");
 
 const REPOS = {
   "briar-systems/mach": { stars: 137, forks: 5, pushed: "2026-09-27T10:33:26Z", license: { spdxId: "MIT", name: "MIT License" }, release: { tagName: "v6.6.0", publishedAt: "2026-09-28T05:48:18Z" } },
@@ -63,15 +70,43 @@ function mach(url) {
   return null;
 }
 
+// mach-bench's latest release and its results, as { status, headers, body }, or null
+function bench(req, base) {
+  const url = req.url;
+  if (url === "/bench/api/releases/latest") {
+    if (req.headers.authorization !== `bearer ${TOKEN}`) { return { status: 401, headers: { "content-type": "application/json" }, body: '{"message":"Bad credentials"}' }; }
+    const asset = (name) => ({ name, browser_download_url: `${base}/bench/download/${BENCH_TAG}/${name}` });
+    const release = { tag_name: BENCH_TAG, published_at: "2026-12-12T02:00:56Z", html_url: `https://github.com/briar-systems/mach-bench/releases/tag/${BENCH_TAG}`, assets: [asset("summary.md"), asset("results.json")] };
+    return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(release) };
+  }
+  if (url === `/bench/download/${BENCH_TAG}/results.json`) {
+    return { status: 302, headers: { location: `${base}/bench/blob/results.json?sig=${"s".repeat(900)}` }, body: "" };
+  }
+  if (url.startsWith("/bench/blob/results.json?sig=")) {
+    if (req.headers.authorization) { return { status: 400, headers: { "content-type": "text/plain" }, body: "authorization is not accepted here" }; }
+    return { status: 200, headers: { "content-type": "application/octet-stream" }, body: fs.readFileSync(BENCH_RESULTS) };
+  }
+  return null;
+}
+
+let TOKEN;
+
 function main() {
   const port = Number(process.argv[2]);
   const token = process.argv[3];
+  TOKEN = token;
   const listing = process.argv[4];
   http.createServer((req, res) => {
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       console.log(`${req.method} ${req.url}`);
+      if (req.method === "GET" && req.url.startsWith("/bench/")) {
+        const answer = bench(req, `http://${req.headers.host}`) || { status: 404, headers: {}, body: "" };
+        res.writeHead(answer.status, answer.headers);
+        res.end(answer.body);
+        return;
+      }
       if (req.method === "GET" && req.url === "/entries.json") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(fs.readFileSync(listing));

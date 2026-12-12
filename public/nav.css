@@ -36,6 +36,8 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .nav-icon { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--nav-text); }
 .nav-icon svg { display: block; width: 15px; height: 15px; fill: currentColor; }
 .nav-icon:hover { border-color: var(--nav-accent); color: var(--nav-accent); }
+.nav-badge { margin-left: 8px; padding: 1px 6px; font-size: 12px; border: 1px solid var(--nav-accent); color: var(--nav-accent); }
+.nav-badge:empty { display: none; }
 
 @media (max-width: 900px) {
   :root { --nav-gutter: 12px; }
@@ -49,8 +51,16 @@ body { display: flex; flex-direction: column; overflow: hidden; }
   .nav-tools { order: 1; flex: none; width: calc(100% + 2 * var(--nav-gutter)); height: var(--nav-tools-h); margin: 0 calc(-1 * var(--nav-gutter)); padding: 0 var(--nav-gutter); border-top: 1px solid var(--nav-line); }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .nav-extra, .nav-icons { display: none; }
+}
+
+@media (max-width: 560px) {
+  .nav-badge { display: none; }
+}
+
+@media (max-width: 480px) {
+  .brand span { display: none; }
 }
 
 @media (max-width: 360px) {

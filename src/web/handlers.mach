@@ -20,13 +20,16 @@ use laurel.handler;
 use laurel.query;
 use laurel.raw;
 use laurel.render;
-use laurel_secret: laurel.secret;
+use laurel_secret:  laurel.secret;
+use bench_refresh:  site.bench.refresh;
+use bench_snapshot: site.bench.snapshot;
 use site.catalog.refresh;
 use site.catalog.snapshot;
 use site.deploy;
 use llms_refresh: site.llms.refresh;
 use site.text;
 use site.web.page;
+use site.web.performance;
 use A: std.allocator;
 use std.types.bool.bool;
 use std.types.bool.false;
@@ -49,6 +52,7 @@ val QUERY_BYTES:  usize = 1024;
 pub rec State {
     refresher: *refresh.Refresher;
     llms:      *llms_refresh.Refresher;
+    bench:     *bench_refresh.Refresher;
     deployer:  *deploy.Deployer;
     secrets:   laurel_secret.Source;
 }
@@ -152,28 +156,41 @@ fun arena_text(request_context: *context.Context, b: *text.Buf) bool {
     ret true;
 }
 
-# GET /ecosystem: the page lives at /ecosystem/, with the same query
-pub fun ecosystem_moved(ctx: ptr, request_context: *context.Context, slot: *ptr)
-    handler.Result {
-    @slot = nil;
+# a bare path answered with its page, which lives under the slash, with the same query
+fun moved(request_context: *context.Context, target: str) handler.Result {
     val request: *message.Request = context.request(request_context);
     if (request == nil) { ret handler.fail(internal("the request is unavailable")); }
-    var b: text.Buf = text.measure();
-    text.put_str(?b, "/ecosystem/");
-    if (request.target.query.len != 0) {
-        text.put_byte(?b, '?');
-        text.put(?b, request.target.query);
-    }
-    if (!arena_text(request_context, ?b)) { ret handler.fail(internal("storage was refused")); }
-    text.put_str(?b, "/ecosystem/");
-    if (request.target.query.len != 0) {
-        text.put_byte(?b, '?');
-        text.put(?b, request.target.query);
+    var b:    text.Buf = text.measure();
+    var pass: u8       = 0;
+    for (pass < 2) {
+        text.put_str(?b, target);
+        if (request.target.query.len != 0) {
+            text.put_byte(?b, '?');
+            text.put(?b, request.target.query);
+        }
+        if (pass == 0 && !arena_text(request_context, ?b)) {
+            ret handler.fail(internal("storage was refused"));
+        }
+        pass = pass + 1;
     }
     if (!add(request_context, "location", text.written(?b))) {
         ret handler.fail(internal("the location could not be set"));
     }
     ret respond(request_context, 301, "text/plain", view.view(nil, 0));
+}
+
+# GET /ecosystem: the page lives at /ecosystem/
+pub fun ecosystem_moved(ctx: ptr, request_context: *context.Context, slot: *ptr)
+    handler.Result {
+    @slot = nil;
+    ret moved(request_context, "/ecosystem/");
+}
+
+# GET /performance: the page lives at /performance/
+pub fun performance_moved(ctx: ptr, request_context: *context.Context, slot: *ptr)
+    handler.Result {
+    @slot = nil;
+    ret moved(request_context, "/performance/");
 }
 
 fun field_value(values: *form.Form, name: str) view.View {
@@ -237,6 +254,78 @@ pub fun ecosystem(ctx: ptr, request_context: *context.Context, slot: *ptr) handl
         ret handler.fail(internal("the caching could not be set"));
     }
     ret respond(request_context, 200, "text/html", text.written(?b));
+}
+
+# GET /performance/: mach-bench's latest results, filtered as the query asks
+pub fun performance_page(ctx: ptr, request_context: *context.Context, slot: *ptr)
+    handler.Result {
+    @slot = nil;
+    val state: *State = ctx::*State;
+    if (state == nil) { ret handler.fail(internal("handler state is missing")); }
+    var fields:  [QUERY_FIELDS]form.Field;
+    var bytes:   [QUERY_BYTES]u8;
+    var decoder: form.UrlEncoded;
+    val decoded: form.Operation = query.parse(request_context, ?decoder,
+        form.Storage{fields: ?fields[0], field_capacity: QUERY_FIELDS, bytes: ?bytes[0],
+        byte_capacity: QUERY_BYTES},
+        form.Limits{max_bytes: QUERY_BYTES, max_fields: QUERY_FIELDS, max_name_bytes: 16,
+        max_value_bytes: 256, max_temporary_bytes: QUERY_BYTES});
+    if (decoded.status != form.COMPLETE) { ret handler.fail(decoded.app_error); }
+    var values: form.Form = decoded.form;
+
+    var shown: performance.Page;
+    shown.ask       = performance.default_ask();
+    shown.ask.host  = field_value(?values, "host");
+    shown.ask.lang  = field_value(?values, "lang");
+    shown.ask.tier  = field_value(?values, "tier");
+    shown.ask.group = field_value(?values, "group");
+    shown.ask.run   = field_value(?values, "run");
+    shown.data      = nil;
+    shown.len       = 0;
+    var lease:  hedge_task.Lease;
+    val leased: bool = bench_refresh.read(state.bench, ?lease);
+    if (leased) {
+        shown.data = lease.data;
+        shown.len  = lease.len;
+    }
+    performance.select(?shown);
+    var b: text.Buf = text.measure();
+    performance.render(?b, ?shown);
+    val made: bool = arena_text(request_context, ?b);
+    if (made)                    { performance.render(?b, ?shown); }
+    if (leased)                  { bench_refresh.release(state.bench, ?lease); }
+    if (!made || !text.fits(?b)) { ret handler.fail(internal("page storage was refused")); }
+    if (!add(request_context, "cache-control", text.text("no-cache"))) {
+        ret handler.fail(internal("the caching could not be set"));
+    }
+    ret respond(request_context, 200, "text/html", text.written(?b));
+}
+
+# GET /performance.json: the headline the nav badge shows, and its release
+pub fun performance_json(ctx: ptr, request_context: *context.Context, slot: *ptr)
+    handler.Result {
+    @slot = nil;
+    val state: *State = ctx::*State;
+    if (state == nil) { ret handler.fail(internal("handler state is missing")); }
+    var lease: hedge_task.Lease;
+    if (!bench_refresh.read(state.bench, ?lease)) {
+        if (!add(request_context, "cache-control", text.text("no-store")) ||
+            !add(request_context, "retry-after", text.text("60"))) {
+            ret handler.fail(internal("the caching could not be set"));
+        }
+        ret respond(request_context, 503, "application/json",
+            text.text("{\"error\":\"the results are unavailable\"}\n"));
+    }
+    var b: text.Buf = text.measure();
+    performance.put_json(?b, lease.data, lease.len);
+    val made: bool = arena_text(request_context, ?b);
+    if (made) { performance.put_json(?b, lease.data, lease.len); }
+    bench_refresh.release(state.bench, ?lease);
+    if (!made || !text.fits(?b)) { ret handler.fail(internal("storage was refused")); }
+    if (!add(request_context, "cache-control", text.text("public, max-age=300"))) {
+        ret handler.fail(internal("the caching could not be set"));
+    }
+    ret respond(request_context, 200, "application/json", text.written(?b));
 }
 
 fun stale(head: *snapshot.Header, now: i64) bool {
@@ -332,6 +421,22 @@ fun put_llms_health(b: *text.Buf, refresher: *llms_refresh.Refresher) {
     }
 }
 
+# the mach-bench release the performance page is drawn from
+fun put_bench_health(b: *text.Buf, refresher: *bench_refresh.Refresher) {
+    var lease: hedge_task.Lease;
+    if (!bench_refresh.read(refresher, ?lease)) {
+        text.put_str(b, "performance_version none\n");
+        ret;
+    }
+    val head: *bench_snapshot.Header = bench_snapshot.header(lease.data, lease.len);
+    if (head != nil) {
+        text.put_str(b, "performance_version ");
+        text.put(b, bench_snapshot.string(lease.data, head.release));
+        text.put_byte(b, '\n');
+    }
+    bench_refresh.release(refresher, ?lease);
+}
+
 # GET /healthz: the process is serving, how old the catalog is, which release
 # the llms files are for, and the mach release the image was built on
 pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.Result {
@@ -344,8 +449,13 @@ pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.
     put_llms_health(?l, state.llms);
     if (!text.fits(?l)) { ret handler.fail(internal("the llms health did not fit")); }
     val llms_health: view.View = text.written(?l);
-    var b:           text.Buf  = text.measure();
-    var pass:        u8        = 0;
+    var bench_line:  [128]u8;
+    var p:           text.Buf  = text.buf(?bench_line[0], 128);
+    put_bench_health(?p, state.bench);
+    if (!text.fits(?p)) { ret handler.fail(internal("the performance health did not fit")); }
+    val bench_health: view.View = text.written(?p);
+    var b:            text.Buf  = text.measure();
+    var pass:         u8        = 0;
     for (pass < 2) {
         text.put_str(?b, "ok\n");
         var lease: hedge_task.Lease;
@@ -365,6 +475,7 @@ pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.
         }
         or { text.put_str(?b, "catalog_generated none\n"); }
         text.put(?b, llms_health);
+        text.put(?b, bench_health);
         text.put_str(?b, "mach_version ");
         text.put(?b, deploy.built(state.deployer));
         text.put_byte(?b, '\n');

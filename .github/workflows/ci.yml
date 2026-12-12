@@ -87,6 +87,9 @@ jobs:
       - name: Run the header tests
         run: node --test test/nav.test.js
 
+      - name: Run the performance badge tests
+        run: node --test test/performance.test.js
+
   llms:
     runs-on: ubuntu-latest
     steps:
@@ -116,9 +119,9 @@ jobs:
           MACH_VERSION=${tag#v} node .github/scripts/check-links.js
 
   # the image railway builds, whose build runs the server's tests and the
-  # playground's: its formatting, every file it serves, the catalog and the
-  # llms files, the rebuild it asks railway for, then a SIGTERM that must drain
-  # and exit 0
+  # playground's: its formatting, every file it serves, the catalog, the llms
+  # files and the performance page, the rebuild it asks railway for, then a
+  # SIGTERM that must drain and exit 0
   container:
     runs-on: ubuntu-latest
     steps:
@@ -152,6 +155,7 @@ jobs:
               -e 's|^graphql_url = .*|graphql_url = "http://127.0.0.1:18212/graphql"|' \
               -e 's|^api_url = "https://api.github.com.*|api_url = "http://127.0.0.1:18212/mach/api"|' \
               -e 's|^raw_url = .*|raw_url = "http://127.0.0.1:18212/mach/raw"|' \
+              -e 's|^release_url = .*|release_url = "http://127.0.0.1:18212/bench/api/releases/latest"|' \
               -e 's|^api_url = "https://backboard.*|api_url = "http://127.0.0.1:18213/graphql"|' \
               hedge.toml > out/stub.toml
           # the same, as railway runs it, on an image built just now on a release
@@ -205,8 +209,10 @@ jobs:
           # and no llms files until github answers
           cid=$(serve)
           up
-          test "$(curl -sS http://127.0.0.1:8080/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\nmach_version %s' "$built")"
+          test "$(curl -sS http://127.0.0.1:8080/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\nperformance_version none\nmach_version %s' "$built")"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ecosystem.json)" = 503
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/performance.json)" = 503
+          curl -fsS http://127.0.0.1:8080/performance/ | grep -q 'The results are unavailable right now'
           for f in llms.txt llms-full.txt; do
             test "$(curl -s -o /dev/null -w '%{http_code} %header{retry-after}' http://127.0.0.1:8080/$f)" = "503 60"
           done
@@ -228,6 +234,7 @@ jobs:
           cid=$(serve)
           up
           SITE_URL=http://127.0.0.1:8080 node --test test/llms.test.js
+          SITE_URL=http://127.0.0.1:8080 node --test test/performance.test.js
           SITE_URL=http://127.0.0.1:8080 RAILWAY_STUB=http://127.0.0.1:18213 \
             GITHUB_STUB=http://127.0.0.1:18212 STUB_TOKEN=test-token BUILT=6.9.0 \
             SERVICE=svc-1 ENVIRONMENT=env-1 node --test test/deploy.test.js
