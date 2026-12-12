@@ -170,7 +170,6 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .more-muted { color: var(--text-dim); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
 .more-muted:hover { color: var(--text); text-decoration-color: var(--accent); }
 .chip { font-size: 13px; padding: 2px 10px; border: 1px solid var(--line-strong); }
-a.chip:hover { color: var(--text); border-color: var(--text-dim); }
 
 /* targets */
 .targets-left, .targets-right { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
