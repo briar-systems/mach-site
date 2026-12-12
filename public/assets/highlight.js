@@ -68,10 +68,10 @@
         continue;
       }
 
-      // 2/3. comment or decorator (both begin with '#').
+      // 2/3. comment or attribute (both begin with '#').
       if (c === "#") {
         if (src.charAt(i + 1) === "[") {
-          // decorator: consume up to and including the matching ']'.
+          // attribute: consume up to and including the matching ']'.
           var d = i + 2;
           while (d < n && src.charAt(d) !== "]") {
             if (src.charAt(d) === '"') {
@@ -86,7 +86,7 @@
             }
           }
           if (d < n) d++; // closing ']'
-          out += emitDecorator(src.slice(i, d));
+          out += emitAttribute(src.slice(i, d));
           i = d;
           continue;
         }
@@ -225,8 +225,8 @@
     return null;
   }
 
-  // renders a decorator run: string literals -> str, everything else -> deco.
-  function emitDecorator(run) {
+  // renders an attribute run: string literals -> str, everything else -> deco.
+  function emitAttribute(run) {
     var out = "";
     var i = 0;
     var n = run.length;
