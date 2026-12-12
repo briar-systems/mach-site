@@ -1,0 +1,351 @@
+# the github client the site's background refreshes share
+#
+# a client owns one exchange, the github token while a request carries it, the
+# redirects a download follows, and how a run that fails ends. each request
+# names whether it carries the token. a download carries none and follows the
+# redirect github answers with to an asset's storage, and no hop of a redirect
+# is ever handed the token, whatever the first request carried.
+#
+# a run that fails ends through `failed`, which publishes nothing, so the
+# task's current snapshot, the last good one, stays in place.
+
+use crypto.contracts;
+use hedge.clock;
+use hedge.outbound;
+use hedge.service;
+use hedge_task: hedge.task;
+use http.core.field;
+use http.core.method;
+use json.error;
+use json.parse;
+use json_value:    json.value;
+use laurel_secret: laurel.secret;
+use site.text;
+use A: std.allocator;
+use std.print;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.char.char;
+use std.types.option.opt;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.str;
+use std.types.view;
+
+# a signed storage url runs near a kilobyte
+pub val URL_BYTES:     usize = 4096;
+pub val TAG_BYTES:     usize = 64;
+pub val MOMENT_BYTES:  usize = 32;
+val     AUTH_BYTES:    usize = 512;
+val     FIELD_ITEMS:   usize = 64;
+val     DETAIL_BYTES:  usize = 256;
+val     MAX_REDIRECTS: usize = 4;
+
+pub val PENDING:  i64 = 0;
+pub val ANSWERED: i64 = 1;
+pub val FAILED:   i64 = -1;
+
+pub rec Client {
+    # the task's name, for the log
+    name:     str;
+    secrets:  laurel_secret.Source;
+    exchange: outbound.Exchange;
+    items:    [FIELD_ITEMS]field.Field;
+    headers:  [2]field.Field;
+    auth:     [AUTH_BYTES]u8;
+    # whether the request in flight follows a redirect, and how many it has
+    follows:    bool;
+    redirects:  usize;
+    target:     [URL_BYTES]u8;
+    target_len: usize;
+    # the status or the exchange's cause of the last request that failed
+    cause:  u64;
+    detail: [DETAIL_BYTES]u8;
+}
+
+# mach-bench's or mach's latest release, as github's rest api answers it
+pub rec Release {
+    tag:           [TAG_BYTES]u8;
+    tag_len:       usize;
+    published:     [MOMENT_BYTES]u8;
+    published_len: usize;
+    page:          [URL_BYTES]u8;
+    page_len:      usize;
+    # the download url of the asset asked for, empty when the release has none
+    asset:     [URL_BYTES]u8;
+    asset_len: usize;
+}
+
+fun copy_into(output: *u8, capacity: usize, value: view.View) usize {
+    if (value.len >= capacity) { ret 0; }
+    var i: usize = 0;
+    for (i < value.len) {
+        output[i] = value.data[i]::u8;
+        i         = i + 1;
+    }
+    output[value.len] = 0;
+    ret value.len;
+}
+
+fun stored(storage: *u8, length: usize) view.View {
+    ret view.view(storage::*char, length);
+}
+
+fun clear_auth(client: *Client) {
+    var i: usize = 0;
+    for (i < AUTH_BYTES) {
+        client.auth[i] = 0;
+        i              = i + 1;
+    }
+}
+
+# makes the client over storage the caller owns for the client's life
+# ---
+# client:   storage, live and in place until the process has stopped
+# name:     the task's name, for the log
+# secrets:  the application's secrets, which grant `github`
+# request:  storage for a request, `request_bytes` long
+# response: storage for a response, `response_bytes` long
+# ret:      whether the client was made
+pub fun make(client: *Client, name: str, secrets: laurel_secret.Source, request: *u8,
+    request_bytes: usize, response: *u8, response_bytes: usize) bool {
+    client.name    = name;
+    client.secrets = secrets;
+    client.follows = false;
+    clear_auth(client);
+    ret outbound.make_exchange(?client.exchange, request, request_bytes, response,
+        response_bytes, ?client.items[0], FIELD_ITEMS, field.limits(FIELD_ITEMS, 65536, 128, 16384));
+}
+
+fun use_token(ctx: ptr, secret: contracts.SecretBytes) bool {
+    val client: *Client = ctx::*Client;
+    ret outbound.secret_header(?client.headers[1], text.text("authorization"),
+        text.text("bearer "), secret, ?client.auth[0], AUTH_BYTES);
+}
+
+# stages the request's headers: `first`, then the token when it carries one
+fun stage(client: *Client, request: *outbound.Request, first: field.Field, token: bool) bool {
+    clear_auth(client);
+    client.headers[0] = first;
+    var count: usize = 1;
+    if (token) {
+        if (laurel_secret.borrow(client.secrets, text.text("github"), use_token,
+            client::ptr) != laurel_secret.BORROW_OK) { ret false; }
+        count = 2;
+    }
+    request.headers      = ?client.headers[0];
+    request.header_count = count;
+    ret true;
+}
+
+fun begin(client: *Client, run: *hedge_task.Run, request: outbound.Request) bool {
+    client.cause = 0;
+    outbound.set_user_agent(outbound.client(run.loop), text.text("machlang.org"));
+    if (hedge_task.begin(run, ?client.exchange, request) == outbound.INVALID) {
+        clear_auth(client);
+        ret false;
+    }
+    ret true;
+}
+
+# begins a GET of the url in `target`, which never follows a redirect hop with the token
+fun get_target(client: *Client, run: *hedge_task.Run, accept: str, token: bool) bool {
+    var request: outbound.Request = outbound.request(method.GET,
+        stored(?client.target[0], client.target_len));
+    if (!stage(client, ?request, field.Field{name: text.text("accept"), value: text.text(accept),
+        sensitive: false}, token)) { ret false; }
+    ret begin(client, run, request);
+}
+
+# begins a GET of `url`, with the github token when `token`
+# ---
+# accept: the media type asked for, as "application/vnd.github+json"
+# ret:    whether the request was begun
+pub fun get(client: *Client, run: *hedge_task.Run, url: view.View, accept: str, token: bool)
+    bool {
+    client.follows    = false;
+    client.target_len = copy_into(?client.target[0], URL_BYTES, url);
+    if (client.target_len == 0) { ret false; }
+    ret get_target(client, run, accept, token);
+}
+
+# begins a GET of a github rest api url, with the token
+pub fun api(client: *Client, run: *hedge_task.Run, url: view.View) bool {
+    ret get(client, run, url, "application/vnd.github+json", true);
+}
+
+# begins the download of a public asset, without the token, following the
+# redirects to its storage
+pub fun download(client: *Client, run: *hedge_task.Run, url: view.View) bool {
+    if (!get(client, run, url, "*/*", false)) { ret false; }
+    client.follows   = true;
+    client.redirects = 0;
+    ret true;
+}
+
+# begins a POST of a graphql query to `url`, with the token. a query only
+# reads, so sending it twice is harmless
+pub fun graphql(client: *Client, run: *hedge_task.Run, url: view.View, body: view.View) bool {
+    client.follows = false;
+    var request: outbound.Request = outbound.request(method.POST, url);
+    if (!stage(client, ?request, field.Field{name: text.text("content-type"),
+        value: text.text("application/json"), sensitive: false}, true)) { ret false; }
+    request.body        = body;
+    request.replay_safe = true;
+    ret begin(client, run, request);
+}
+
+# the exchange, idle and holding no token, for a request this client does not
+# make, as the rebuild request railway is asked. `poll` settles it, and it
+# follows no redirect
+pub fun lend(client: *Client) *outbound.Exchange {
+    outbound.finish(?client.exchange);
+    clear_auth(client);
+    client.follows = false;
+    client.cause   = 0;
+    ret ?client.exchange;
+}
+
+fun redirected(code: u64) bool {
+    ret code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+}
+
+fun fail(client: *Client, cause: u64) i64 {
+    client.cause = cause;
+    outbound.finish(?client.exchange);
+    clear_auth(client);
+    ret FAILED;
+}
+
+# the next hop of a download, to the redirect's location without the token
+fun follow(client: *Client, run: *hedge_task.Run, code: u64) i64 {
+    if (client.redirects == MAX_REDIRECTS) { ret fail(client, code); }
+    val location: *field.Field = field.find_first(outbound.response(?client.exchange).fields,
+        text.text("location"));
+    var next: usize = 0;
+    if (location != nil) { next = copy_into(?client.target[0], URL_BYTES, location.value); }
+    outbound.finish(?client.exchange);
+    if (next == 0) { ret fail(client, code); }
+    client.target_len = next;
+    client.redirects  = client.redirects + 1;
+    if (!get_target(client, run, "*/*", false)) { ret fail(client, 0); }
+    ret PENDING;
+}
+
+# the request's progress: ANSWERED with a 200, PENDING, or FAILED with the
+# exchange finished and `cause` holding why
+pub fun poll(client: *Client, run: *hedge_task.Run) i64 {
+    val polled: outbound.Status = outbound.poll(?client.exchange, clock.instant());
+    if (polled == outbound.PENDING) { ret PENDING; }
+    if (polled != outbound.OK)      { ret fail(client, outbound.cause(?client.exchange)::u64); }
+    val code: u64 = outbound.response(?client.exchange).status::u64;
+    if (code == 200)                        { ret ANSWERED; }
+    if (client.follows && redirected(code)) { ret follow(client, run, code); }
+    ret fail(client, code);
+}
+
+# why the last request failed: its status, or the exchange's cause
+pub fun cause(client: *Client) u64 {
+    ret client.cause;
+}
+
+# the body of the answer, valid until `finish`
+pub fun body(client: *Client) view.View {
+    ret outbound.response(?client.exchange).body;
+}
+
+# the answer parsed as json into `heap`, which the caller resets
+pub fun parse_body(client: *Client, heap: *A.Allocator, output: *json_value.Value) bool {
+    val answer: view.View                              = body(client);
+    val parsed: res[json_value.Value, error.JsonError] = parse.parse(answer.data::*u8,
+        answer.len, heap);
+    if (sel parsed.err) { ret false; }
+    @output = parsed.ok;
+    ret true;
+}
+
+# ends the request, once its answer is taken
+pub fun finish(client: *Client) {
+    outbound.finish(?client.exchange);
+    clear_auth(client);
+}
+
+# ends the run as failed, logging why. nothing is published, so the task's
+# current snapshot stays. the detail is copied into the client, which outlives
+# the step
+pub fun failed(client: *Client, reason: str, cause: u64) service.Step {
+    finish(client);
+    var b: text.Buf = text.buf(?client.detail[0], DETAIL_BYTES - 1);
+    text.put_str(?b, reason);
+    if (cause != 0) {
+        text.put_str(?b, " (cause ");
+        text.put_u64(?b, cause);
+        text.put_byte(?b, ')');
+    }
+    var length: usize = b.len;
+    if (length > DETAIL_BYTES - 1) { length = DETAIL_BYTES - 1; }
+    client.detail[length] = 0;
+    print.eprint("site: ");
+    print.eprint(client.name);
+    print.eprint(" refresh failed: ");
+    print.eprintln((?client.detail[0])::str);
+    ret service.Step{status: service.STEP_FAILED,
+        detail: view.view((?client.detail[0])::*char, length)};
+}
+
+fun find(value: *json_value.Value, name: str) *json_value.Value {
+    if (value == nil || value.kind != json_value.OBJECT) { ret nil; }
+    val found: opt[*json_value.Value] = json_value.value_find(value, name);
+    if (sel found.none) { ret nil; }
+    ret found.some;
+}
+
+fun raw(value: *json_value.Value) view.View {
+    if (value == nil || value.kind != json_value.STRING) { ret view.view(nil, 0); }
+    ret view.view(value.str_val::*char, value.str_len);
+}
+
+# the release of an answered latest-release request into `output`, with the
+# download url of its asset named `asset`, when it has one
+# ---
+# heap: storage for parsing the answer, which the caller resets
+# ret:  whether the answer is a release with a tag
+pub fun take_release(client: *Client, heap: *A.Allocator, asset: str, output: *Release) bool {
+    var root: json_value.Value;
+    if (!parse_body(client, heap, ?root)) { ret false; }
+    output.tag_len       = copy_into(?output.tag[0], TAG_BYTES, raw(find(?root, "tag_name")));
+    output.published_len = copy_into(?output.published[0], MOMENT_BYTES,
+        raw(find(?root, "published_at")));
+    output.page_len  = copy_into(?output.page[0], URL_BYTES, raw(find(?root, "html_url")));
+    output.asset_len = 0;
+    val assets: *json_value.Value = find(?root, "assets");
+    if (assets != nil && assets.kind == json_value.ARRAY) {
+        var i: usize = 0;
+        for (i < assets.count) {
+            val item: *json_value.Value = ?assets.children[i];
+            if (text.same(raw(find(item, "name")), text.text(asset))) {
+                output.asset_len = copy_into(?output.asset[0], URL_BYTES,
+                    raw(find(item, "browser_download_url")));
+            }
+            i = i + 1;
+        }
+    }
+    ret output.tag_len != 0;
+}
+
+pub fun tag(release: *Release) view.View {
+    ret stored(?release.tag[0], release.tag_len);
+}
+
+pub fun published(release: *Release) view.View {
+    ret stored(?release.published[0], release.published_len);
+}
+
+pub fun page(release: *Release) view.View {
+    ret stored(?release.page[0], release.page_len);
+}
+
+pub fun asset(release: *Release) view.View {
+    ret stored(?release.asset[0], release.asset_len);
+}

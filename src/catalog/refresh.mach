@@ -12,18 +12,14 @@
 # triggers. every step is non-blocking, and the run's state lives here, reset
 # whenever a new run begins.
 
-use crypto.contracts;
-use hedge.clock;
-use hedge.outbound;
 use hedge.service;
 use hedge_task: hedge.task;
-use http.core.field;
-use http.core.method;
 use json.error;
 use json.parse;
 use json_value:    json.value;
 use laurel_secret: laurel.secret;
 use site.catalog.snapshot;
+use site.github;
 use site.text;
 use A: std.allocator;
 use std.allocator.fixed;
@@ -57,8 +53,6 @@ val     META_BYTES:     usize = 1048576;
 pub val DOC_BYTES:      usize = 2097152;
 val     ARENA_BYTES:    usize = 4194304;
 val     PATH_ARENA:     usize = 16384;
-val     AUTH_BYTES:     usize = 512;
-val     FIELD_ITEMS:    usize = 64;
 
 pub val SLOT_COUNT: usize = 4;
 pub val SLOT_BYTES: usize = 4194304;
@@ -95,7 +89,6 @@ pub rec Refresher {
     graphql_url_len: usize;
     path:            [URL_BYTES]u8;
     persist:         bool;
-    secrets:         laurel_secret.Source;
     facility:        *hedge_task.Tasks;
     handle:          hedge_task.Handle;
     registered:      bool;
@@ -104,13 +97,9 @@ pub rec Refresher {
     sequence:   u64;
     phase:      u8;
     loaded:     bool;
-    exchange:   outbound.Exchange;
+    github:     github.Client;
     request:    [REQUEST_BYTES]u8;
     response:   [RESPONSE_BYTES]u8;
-    items:      [FIELD_ITEMS]field.Field;
-    headers:    [3]field.Field;
-    auth:       [AUTH_BYTES]u8;
-    authorized: bool;
     body:       [REQUEST_BYTES]u8;
     body_len:   usize;
     listing:    [LISTING_BYTES]u8;
@@ -126,7 +115,6 @@ pub rec Refresher {
     meta_len:   usize;
     doc:        [DOC_BYTES]u8;
     doc_len:    usize;
-    detail:     [256]u8;
     # storage for parsing the listing, and for parsing each query's answer
     listing_heap:  A.Allocator;
     listing_state: fixed.FixedState;
@@ -147,34 +135,9 @@ fun pending() service.Step {
     ret service.Step{status: service.STEP_PENDING, detail: view.view(nil, 0)};
 }
 
-# ends the run as failed, logging why. the detail is copied into the
-# refresher, which outlives the step
 fun failed(refresher: *Refresher, reason: str, cause: u64) service.Step {
-    clear_auth(refresher);
-    var b: text.Buf = text.buf(?refresher.detail[0], 255);
-    text.put_str(?b, reason);
-    if (cause != 0) {
-        text.put_str(?b, " (cause ");
-        text.put_u64(?b, cause);
-        text.put_byte(?b, ')');
-    }
-    var length: usize = b.len;
-    if (length > 255) { length = 255; }
-    refresher.detail[length] = 0;
-    print.eprint("site: catalog refresh failed: ");
-    print.eprintln((?refresher.detail[0])::str);
     refresher.phase = PHASE_START;
-    ret service.Step{status: service.STEP_FAILED,
-        detail: view.view((?refresher.detail[0])::*char, length)};
-}
-
-fun clear_auth(refresher: *Refresher) {
-    var i: usize = 0;
-    for (i < AUTH_BYTES) {
-        refresher.auth[i] = 0;
-        i                 = i + 1;
-    }
-    refresher.authorized = false;
+    ret github.failed(?refresher.github, reason, cause);
 }
 
 fun slot_storage(refresher: *Refresher) *u8 {
@@ -245,7 +208,6 @@ pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Sett
     refresher.persist = settings.snapshot.len != 0;
     if (refresher.persist
         && copy_setting(?refresher.path[0], URL_BYTES, settings.snapshot) == 0) { ret false; }
-    refresher.secrets  = secrets;
     refresher.facility = facility;
     refresher.phase    = PHASE_START;
     refresher.loaded   = false;
@@ -257,9 +219,8 @@ pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Sett
     val pathing: err[A.Error] = fixed.make(?refresher.path_heap, ?refresher.path_state,
         ?refresher.path_arena[0], PATH_ARENA);
     if ((sel listing.err) || (sel querying.err) || (sel pathing.err)) { ret false; }
-    if (!outbound.make_exchange(?refresher.exchange, ?refresher.request[0], REQUEST_BYTES,
-        ?refresher.response[0], RESPONSE_BYTES, ?refresher.items[0], FIELD_ITEMS,
-        field.limits(FIELD_ITEMS, 65536, 128, 16384))) { ret false; }
+    if (!github.make(?refresher.github, "catalog", secrets, ?refresher.request[0],
+        REQUEST_BYTES, ?refresher.response[0], RESPONSE_BYTES)) { ret false; }
     var spec: hedge_task.Spec = hedge_task.Spec{name: text.text("catalog"),
         state: refresher::ptr, step: step, period_ns: PERIOD_NS, timeout_ns: TIMEOUT_NS,
         slots: slot_storage(refresher), slot_bytes: SLOT_BYTES, slot_count: SLOT_COUNT};
@@ -333,53 +294,9 @@ fun persist(refresher: *Refresher) {
     }
 }
 
-fun begin_get(refresher: *Refresher, run: *hedge_task.Run, target: view.View) bool {
-    var request: outbound.Request = outbound.request(method.GET, target);
-    refresher.headers[0] = field.Field{name: text.text("accept"),
-        value: text.text("application/json"), sensitive: false};
-    request.headers      = ?refresher.headers[0];
-    request.header_count = 1;
-    ret hedge_task.begin(run, ?refresher.exchange, request) != outbound.INVALID;
-}
-
-fun use_token(ctx: ptr, secret: contracts.SecretBytes) bool {
-    val refresher: *Refresher = ctx::*Refresher;
-    refresher.authorized = outbound.secret_header(?refresher.headers[1],
-        text.text("authorization"), text.text("bearer "), secret, ?refresher.auth[0],
-        AUTH_BYTES);
-    ret refresher.authorized;
-}
-
 fun begin_query(refresher: *Refresher, run: *hedge_task.Run) bool {
-    clear_auth(refresher);
-    if (laurel_secret.borrow(refresher.secrets, text.text("github"), use_token,
-        refresher::ptr) != laurel_secret.BORROW_OK) { ret false; }
-    refresher.headers[0] = field.Field{name: text.text("content-type"),
-        value: text.text("application/json"), sensitive: false};
-    var request: outbound.Request = outbound.request(method.POST,
-        url(?refresher.graphql_url[0], refresher.graphql_url_len));
-    request.headers      = ?refresher.headers[0];
-    request.header_count = 2;
-    request.body         = view.view((?refresher.body[0])::*char, refresher.body_len);
-    # a query only reads, so sending it twice is harmless
-    request.replay_safe = true;
-    ret hedge_task.begin(run, ?refresher.exchange, request) != outbound.INVALID;
-}
-
-# the exchange's progress: 1 answered 200, 0 still pending, -1 failed
-fun settle(refresher: *Refresher) i64 {
-    val polled: outbound.Status = outbound.poll(?refresher.exchange, clock.instant());
-    if (polled == outbound.PENDING) { ret 0; }
-    if (polled != outbound.OK)      { ret -1; }
-    ret 1;
-}
-
-fun body_of(refresher: *Refresher) view.View {
-    ret outbound.response(?refresher.exchange).body;
-}
-
-fun answered_ok(refresher: *Refresher) bool {
-    ret outbound.response(?refresher.exchange).status == 200;
+    ret github.graphql(?refresher.github, run, url(?refresher.graphql_url[0],
+        refresher.graphql_url_len), view.view((?refresher.body[0])::*char, refresher.body_len));
 }
 
 fun find(value: *json_value.Value, name: str) *json_value.Value {
@@ -561,11 +478,8 @@ fun write_meta(refresher: *Refresher, index: usize, repo: *json_value.Value) boo
 # longer resolves comes back null and its entry is kept without metadata
 fun take_answer(refresher: *Refresher) bool {
     fixed.reset(?refresher.query_state);
-    val body:   view.View                              = body_of(refresher);
-    val parsed: res[json_value.Value, error.JsonError] = parse.parse(body.data::*u8, body.len,
-        ?refresher.query_heap);
-    if (sel parsed.err) { ret false; }
-    var root: json_value.Value  = parsed.ok;
+    var root: json_value.Value;
+    if (!github.parse_body(?refresher.github, ?refresher.query_heap, ?root)) { ret false; }
     val data: *json_value.Value = find(?root, "data");
     if (data == nil || data.kind != json_value.OBJECT) { ret false; }
     var i: usize = 0;
@@ -675,33 +589,29 @@ fun start_run(refresher: *Refresher, run: *hedge_task.Run) service.Step {
         refresher.loaded = true;
         load(refresher, run);
     }
-    outbound.set_user_agent(outbound.client(run.loop), text.text("machlang.org"));
-    if (!begin_get(refresher, run, url(?refresher.entries_url[0], refresher.entries_url_len))) {
+    if (!github.get(?refresher.github, run, url(?refresher.entries_url[0],
+        refresher.entries_url_len), "application/json", false)) {
         ret failed(refresher, "entries.json could not be requested", 0);
     }
     refresher.phase = PHASE_ENTRIES;
     ret pending();
 }
 
-fun take_entries(refresher: *Refresher) service.Step {
-    val progress: i64 = settle(refresher);
-    if (progress == 0) { ret pending(); }
-    if (progress < 0) {
+fun take_entries(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+    val progress: i64 = github.poll(?refresher.github, run);
+    if (progress == github.PENDING) { ret pending(); }
+    if (progress == github.FAILED) {
         ret failed(refresher, "entries.json could not be fetched",
-            outbound.cause(?refresher.exchange)::u64);
+            github.cause(?refresher.github));
     }
-    if (!answered_ok(refresher)) {
-        ret failed(refresher, "entries.json answered with an error status",
-            outbound.response(?refresher.exchange).status::u64);
-    }
-    val body: view.View = body_of(refresher);
+    val body: view.View = github.body(?refresher.github);
     if (body.len > LISTING_BYTES) { ret failed(refresher, "entries.json is too large", 0); }
     var i: usize = 0;
     for (i < body.len) {
         refresher.listing[i] = body.data[i]::u8;
         i                    = i + 1;
     }
-    outbound.finish(?refresher.exchange);
+    github.finish(?refresher.github);
     fixed.reset(?refresher.listing_state);
     val parsed: res[json_value.Value, error.JsonError] = parse.parse(?refresher.listing[0], body.len,
         ?refresher.listing_heap);
@@ -729,20 +639,15 @@ fun next_batch(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     ret pending();
 }
 
-fun take_query(refresher: *Refresher) service.Step {
-    val progress: i64 = settle(refresher);
-    if (progress == 0) { ret pending(); }
-    if (progress < 0) {
-        ret failed(refresher, "github's graphql api could not be reached",
-            outbound.cause(?refresher.exchange)::u64);
-    }
-    if (!answered_ok(refresher)) {
-        ret failed(refresher, "github's graphql api answered with an error status",
-            outbound.response(?refresher.exchange).status::u64);
+fun take_query(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+    val progress: i64 = github.poll(?refresher.github, run);
+    if (progress == github.PENDING) { ret pending(); }
+    if (progress == github.FAILED) {
+        ret failed(refresher, "github's graphql api could not be queried",
+            github.cause(?refresher.github));
     }
     val taken: bool = take_answer(refresher);
-    outbound.finish(?refresher.exchange);
-    clear_auth(refresher);
+    github.finish(?refresher.github);
     if (!taken) { ret failed(refresher, "github's graphql answer has no data", 0); }
     refresher.batch_at = refresher.batch_at + refresher.batch_len;
     refresher.phase    = PHASE_BATCH;
@@ -774,11 +679,11 @@ fun step(state: ptr, run: *hedge_task.Run) service.Step {
     if (run.sequence != refresher.sequence) {
         refresher.sequence = run.sequence;
         refresher.phase    = PHASE_START;
-        clear_auth(refresher);
+        github.finish(?refresher.github);
     }
     if (refresher.phase == PHASE_START)   { ret start_run(refresher, run); }
-    if (refresher.phase == PHASE_ENTRIES) { ret take_entries(refresher); }
+    if (refresher.phase == PHASE_ENTRIES) { ret take_entries(refresher, run); }
     if (refresher.phase == PHASE_BATCH)   { ret next_batch(refresher, run); }
-    if (refresher.phase == PHASE_QUERY)   { ret take_query(refresher); }
+    if (refresher.phase == PHASE_QUERY)   { ret take_query(refresher, run); }
     ret finish_run(refresher, run);
 }

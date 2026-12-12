@@ -234,7 +234,8 @@ jobs:
           cid=$(serve)
           up
           SITE_URL=http://127.0.0.1:8080 node --test test/llms.test.js
-          SITE_URL=http://127.0.0.1:8080 node --test test/performance.test.js
+          SITE_URL=http://127.0.0.1:8080 GITHUB_STUB=http://127.0.0.1:18212 STUB_TOKEN=test-token \
+            node --test test/performance.test.js
           SITE_URL=http://127.0.0.1:8080 RAILWAY_STUB=http://127.0.0.1:18213 \
             GITHUB_STUB=http://127.0.0.1:18212 STUB_TOKEN=test-token BUILT=6.9.0 \
             SERVICE=svc-1 ENVIRONMENT=env-1 node --test test/deploy.test.js
