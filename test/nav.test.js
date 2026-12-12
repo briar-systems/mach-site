@@ -8,6 +8,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const docs = require("../.github/scripts/build-docs.js");
+const news = require("../.github/scripts/build-news.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -17,6 +18,8 @@ function pages() {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "mach-nav-"));
   try {
     docs.build(path.join(__dirname, "guide"), out);
+    fs.writeFileSync(path.join(out, "index.html"), read("public/index.html"));
+    news.build(path.join(__dirname, "news"), out);
     return [
       { name: "home", at: "/", html: read("public/index.html"), current: null },
       { name: "not found", at: "/", html: read("public/404.html"), current: null },
@@ -24,6 +27,8 @@ function pages() {
       { name: "ecosystem", at: "/ecosystem/", html: read("src/web/ecosystem.html"), current: "ecosystem" },
       { name: "performance", at: "/performance/", html: read("src/web/performance.html"), current: "performance" },
       { name: "docs", at: "/docs/", html: fs.readFileSync(path.join(out, "types.html"), "utf8"), current: "docs" },
+      { name: "news", at: "/news/", html: fs.readFileSync(path.join(out, "news", "index.html"), "utf8"), current: "news" },
+      { name: "a news item", at: "/news/second-item/", html: fs.readFileSync(path.join(out, "news", "second-item", "index.html"), "utf8"), current: "news" },
       { name: "docs of an older release", at: "/docs/7.3/", html: fs.readFileSync(path.join(out, "7.3", "types.html"), "utf8"), current: "docs" },
     ];
   } finally {
@@ -55,7 +60,7 @@ test("every page carries the same header", () => {
   for (const page of all.slice(1)) {
     assert.equal(shared(page), shared(all[0]), page.name);
   }
-  assert.match(shared(all[0]), /^<nav class="nav"><div class="nav-inner"><a href="\/" class="brand"><mark><span>mach<\/span><\/a><div class="nav-links"><a href="\/docs\/">docs<\/a><a href="\/playground\/">playground<\/a><a href="\/ecosystem\/">ecosystem<\/a><a href="\/performance\/">performance<\/a>/);
+  assert.match(shared(all[0]), /^<nav class="nav"><div class="nav-inner"><a href="\/" class="brand"><mark><span>mach<\/span><\/a><div class="nav-links"><a href="\/docs\/">docs<\/a><a href="\/playground\/">playground<\/a><a href="\/ecosystem\/">ecosystem<\/a><a href="\/performance\/">performance<\/a><a href="\/news\/">news<\/a>/);
 });
 
 test("a page marks its own link and no other", () => {

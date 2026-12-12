@@ -14,3 +14,6 @@ public/playground/libs.json
 public/docs/*
 !public/docs/docs.css
 !public/docs/docs.js
+# the news pages and the sitemap are generated in the image
+public/news
+public/sitemap.xml

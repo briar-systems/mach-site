@@ -40,5 +40,35 @@ checkout as well, run this, which needs node 20+ and network access to github:
 sh .github/scripts/generate.sh
 ```
 
-It writes mach's guide to `out/guide`, the docs pages to `public/docs`, and the
-llms templates to `out/llms`, where `hedge.toml` points the server.
+It writes mach's guide to `out/guide`, the docs pages to `public/docs`, the
+news to `public/news` with the home page's latest items, `public/sitemap.xml`,
+and the llms templates to `out/llms`, where `hedge.toml` points the server.
+
+## News
+
+The news at `/news/` is built from `news/`, one markdown file per item, named
+`<yyyy>-<mm>-<dd>-<slug>.md` and served at `/news/<slug>/`. Adding an item is
+adding a file. The image builds its page, the lists, the feed at
+`/news/feed.xml`, the home page's latest items and the sitemap from it.
+
+An item opens with its front matter, one `key: value` a line:
+
+```
+---
+title: Mach 8.2.0
+date: 2026-12-12
+summary: One or two sentences, shown in the lists, the feed and search results.
+kind: release
+author: optional, the publisher when absent
+tags: optional, comma, separated
+updated: 2026-12-13
+image: /assets/optional-share-image.png
+---
+```
+
+`kind` is `release` or `article`, and `date` matches the file's name. The text
+under it is the docs' markdown with no `#` heading, since the title comes from
+the front matter. A link is a heading of the item (`#part`), a path of the site
+(`/docs/types.html`) or a full address. `.github/scripts/build-news.js` refuses
+anything else and names what is wrong. Run `sh .github/scripts/generate.sh`, or
+`node .github/scripts/build-news.js` alone, to see an item on a checkout.

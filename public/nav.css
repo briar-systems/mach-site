@@ -53,20 +53,23 @@ body { display: flex; flex-direction: column; overflow: hidden; }
   .nav-extra, .nav-icons { display: none; }
 }
 
+/* each step keeps the five links, 38 monospace characters, inside the window
+   down to the next step */
 @media (max-width: 480px) {
   .brand span { display: none; }
+  .nav-inner { column-gap: 12px; }
+  .nav-links { gap: 12px; font-size: 13px; }
 }
 
-/* each step keeps the four links, 34 monospace characters, inside the window down to the next step */
 @media (max-width: 400px) {
-  .nav-inner { column-gap: 10px; }
-  .nav-links { gap: 10px; font-size: 13px; }
-}
-
-@media (max-width: 347px) {
-  :root { --nav-gutter: 10px; }
   .nav-inner { column-gap: 8px; }
   .nav-links { gap: 8px; font-size: 12px; }
+}
+
+@media (max-width: 359px) {
+  :root { --nav-gutter: 10px; }
+  .nav-inner { column-gap: 6px; }
+  .nav-links { gap: 6px; font-size: 11px; }
 }
 
 @media print {
