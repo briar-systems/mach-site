@@ -26,8 +26,8 @@ server starts without it:
   lower rate limit. The ecosystem catalog needs github's graphql api, which
   refuses anonymous reads, so `/ecosystem/` reports the catalog unavailable.
 - `ECOSYSTEM_WEBHOOK_SECRET` absent: `/hooks/ecosystem` answers 404.
-- `RAILWAY_REDEPLOY_TOKEN`, `RAILWAY_SERVICE_ID` and `RAILWAY_ENVIRONMENT_ID`
-  absent, or no `built.json`: no rebuild is ever asked for.
+- No `mach-version` file, which the image's build writes: `/healthz` reports
+  `mach_version none`.
 - No llms templates: `/llms.txt` and `/llms-full.txt` answer 503.
 - No docs pages: `/docs/` answers 404.
 
@@ -43,6 +43,17 @@ sh .github/scripts/generate.sh
 It writes mach's guide to `out/guide`, the docs pages to `public/docs`, the
 news to `public/news` with the home page's latest items, `public/sitemap.xml`,
 and the llms templates to `out/llms`, where `hedge.toml` points the server.
+
+## Deploying
+
+Railway builds the image from `main` and deploys it on every push, and the
+build takes mach's latest release. A mach release needs a deploy of its own,
+so mach's `cd.yml`, once a release has published, dispatches this
+repository's `cd.yml`, which asks Railway to deploy the service again from
+its source with the `RAILWAY_TOKEN` repository secret. Dispatching `cd.yml`
+from the Actions tab does the same by hand. The server never watches for
+releases itself. `/healthz` reports the release the serving image was built
+on as `mach_version`.
 
 ## News
 

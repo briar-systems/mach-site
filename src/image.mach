@@ -1,0 +1,81 @@
+# the mach release the image was built on, which /healthz reports
+#
+# the image's build writes the release's version, as 8.2.1, to a file beside
+# the server. on a checkout there is none, and the release reported is empty.
+
+use site.semver;
+use std.filesystem;
+use io_error: std.io.error;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.char.char;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.str;
+use std.types.view;
+
+val PATH_BYTES:    usize = 512;
+val VERSION_BYTES: usize = 32;
+
+pub rec Image {
+    release:     [VERSION_BYTES]u8;
+    release_len: usize;
+}
+
+# the file's text without the line ending the build writes after it
+fun trimmed(data: *u8, len: usize) view.View {
+    var end: usize = len;
+    for (end > 0 && (data[end - 1] == '\n' || data[end - 1] == '\r')) { end = end - 1; }
+    ret view.view(data::*char, end);
+}
+
+# reads the release from the file at `path`
+# ---
+# image: storage, live until the process has stopped
+# path:  the file the build writes
+# ret:   false when the file exists and does not hold a release
+pub fun load(image: *Image, path: view.View) bool {
+    image.release_len = 0;
+    var name: [PATH_BYTES]u8;
+    if (path.len == 0 || path.len >= PATH_BYTES) { ret false; }
+    var i: usize = 0;
+    for (i < path.len) {
+        name[i] = path.data[i]::u8;
+        i       = i + 1;
+    }
+    name[path.len] = 0;
+    val opened: res[filesystem.File, io_error.Error] = filesystem.open((?name[0])::str);
+    if (sel opened.err) { ret opened.err.kind == io_error.NOT_FOUND; }
+    var file:  filesystem.File = opened.ok;
+    var data:  [VERSION_BYTES]u8;
+    var total: usize           = 0;
+    var whole: bool            = false;
+    for (total < VERSION_BYTES) {
+        val got: res[usize, io_error.Error] = filesystem.read(file, ?data[total],
+            VERSION_BYTES - total);
+        if (sel got.err) { brk; }
+        if (got.ok == 0) {
+            whole = true;
+            brk;
+        }
+        total = total + got.ok;
+    }
+    filesystem.close(?file);
+    if (!whole) { ret false; }
+    val version: view.View = trimmed(?data[0], total);
+    var parts:   [3]u64;
+    if (!semver.parse(version, ?parts[0])) { ret false; }
+    i = 0;
+    for (i < version.len) {
+        image.release[i] = version.data[i]::u8;
+        i                = i + 1;
+    }
+    image.release_len = version.len;
+    ret true;
+}
+
+# the release, empty when the image holds none
+pub fun release(image: *Image) view.View {
+    ret view.view((?image.release[0])::*char, image.release_len);
+}

@@ -69,8 +69,8 @@ application = "site"
 
 # every secret comes from the environment, and each is optional: a process
 # without one serves without what it is for. with no github token the
-# refreshes read github anonymously, with no webhook secret the webhook answers
-# 404, and with no railway token no rebuild is asked for
+# refreshes read github anonymously, and with no webhook secret the webhook
+# answers 404
 [secret.github-token]
 provider = "env"
 key = "GITHUB_TOKEN"
@@ -81,16 +81,9 @@ provider = "env"
 key = "ECOSYSTEM_WEBHOOK_SECRET"
 optional = true
 
-# a railway project token, which may deploy the one environment it is for
-[secret.railway-token]
-provider = "env"
-key = "RAILWAY_REDEPLOY_TOKEN"
-optional = true
-
 [application.site.secrets]
 github = "github-token"
 webhook = "ecosystem-webhook"
-railway = "railway-token"
 
 # where the catalog comes from. the environment's ECOSYSTEM_SNAPSHOT_PATH, when
 # set, names a file that keeps the last good catalog across restarts
@@ -118,15 +111,10 @@ raw_url = "https://raw.githubusercontent.com/briar-systems/mach"
 release_url = "https://api.github.com/repos/briar-systems/mach-bench/releases/latest"
 period_seconds = 900
 
-# where a rebuild is asked for when mach publishes a release newer than the
-# one the image was built on: railway's api, and the file the image's build
-# writes, naming that release and when the build read it. railway names the
-# service and the environment in RAILWAY_SERVICE_ID and RAILWAY_ENVIRONMENT_ID,
-# and off the platform, where both are unset, or without the file, as on a
-# checkout, nothing is asked
-[application.site.settings.deploy]
-api_url = "https://backboard.railway.com/graphql/v2"
-built = "built.json"
+# the file the image's build writes, naming the mach release it was built on,
+# which /healthz reports. on a checkout there is none, and it reports none
+[application.site.settings.image]
+mach_version = "mach-version"
 
 # a literal path outranks the catch-all, so these reach the application and
 # everything else is a file

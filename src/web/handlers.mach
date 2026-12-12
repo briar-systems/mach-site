@@ -25,7 +25,7 @@ use bench_refresh:  site.bench.refresh;
 use bench_snapshot: site.bench.snapshot;
 use site.catalog.refresh;
 use site.catalog.snapshot;
-use site.deploy;
+use site.image;
 use llms_refresh: site.llms.refresh;
 use site.text;
 use site.web.page;
@@ -53,7 +53,7 @@ pub rec State {
     refresher: *refresh.Refresher;
     llms:      *llms_refresh.Refresher;
     bench:     *bench_refresh.Refresher;
-    deployer:  *deploy.Deployer;
+    image:     *image.Image;
     secrets:   laurel_secret.Source;
 }
 
@@ -452,7 +452,7 @@ pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.
         text.put(?b, llms_health);
         text.put(?b, bench_health);
         text.put_str(?b, "mach_version ");
-        val built: view.View = deploy.built(state.deployer);
+        val built: view.View = image.release(state.image);
         if (built.len == 0) { text.put_str(?b, "none"); }
         or                  { text.put(?b, built); }
         text.put_byte(?b, '\n');

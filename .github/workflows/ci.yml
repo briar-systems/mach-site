@@ -123,8 +123,7 @@ jobs:
 
   # the image railway builds, whose build runs the server's tests and the
   # playground's: its formatting, every file it serves, the catalog, the llms
-  # files and the performance page, the rebuild it asks railway for, then a
-  # SIGTERM that must drain and exit 0
+  # files and the performance page, then a SIGTERM that must drain and exit 0
   container:
     runs-on: ubuntu-latest
     steps:
@@ -161,25 +160,21 @@ jobs:
               -e 's|^api_url = "https://api.github.com.*|api_url = "http://127.0.0.1:18212/mach/api"|' \
               -e 's|^raw_url = .*|raw_url = "http://127.0.0.1:18212/mach/raw"|' \
               -e 's|^release_url = .*|release_url = "http://127.0.0.1:18212/bench/api/releases/latest"|' \
-              -e 's|^api_url = "https://backboard.*|api_url = "http://127.0.0.1:18213/graphql"|' \
               hedge.toml > out/stub.toml
-          # the same, as railway runs it, on an image built just now on a release
-          # older than the one the stub answers, with mach's latest release read
-          # every second, so one published during the test is noticed within it
-          sed -e 's|^period_seconds = .*|period_seconds = 1|' out/stub.toml > out/railway.toml
-          printf '{"release":"6.9.0","at":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > out/built.json
+          # the same, with every release read every second, so one published
+          # during a test is noticed within it
+          sed -e 's|^period_seconds = .*|period_seconds = 1|' out/stub.toml > out/fast.toml
           # the release the image itself was built on
           image=$(docker create site)
-          docker cp "$image:/srv/site/built.json" out/image-built.json
+          docker cp "$image:/srv/site/mach-version" out/image-mach-version
           docker rm "$image" > /dev/null
-          built=$(node -p 'require("./out/image-built.json").release')
+          built=$(cat out/image-mach-version)
           toml=out/stub.toml
-          railway=
-          secrets="-e GITHUB_TOKEN=test-token -e ECOSYSTEM_WEBHOOK_SECRET=test-secret -e RAILWAY_REDEPLOY_TOKEN=test-railway"
+          secrets="-e GITHUB_TOKEN=test-token -e ECOSYSTEM_WEBHOOK_SECRET=test-secret"
           # the first argument, when given, is the snapshot path the volume keeps
           serve() {
             docker run -d --network host -e LISTEN=127.0.0.1:8080 \
-              $secrets $railway \
+              $secrets \
               ${1:+-e ECOSYSTEM_SNAPSHOT_PATH="$1"} \
               -v "$PWD/$toml:/srv/site/stub.toml:ro" -v "$PWD/out/volume:/data" \
               site /srv/site/stub.toml
@@ -222,11 +217,11 @@ jobs:
           done
           stop "$cid"
           # every optional input absent, as on a checkout: no LISTEN, so the
-          # default loopback address, no secrets, no build stamp and no llms
+          # default loopback address, no secrets, no release stamp and no llms
           # templates, with github unreachable and every period a second. the
           # server starts, serves what it can and logs each absence once
-          sed -e 's|^built = .*|built = "absent/built.json"|' \
-              -e 's|^templates = .*|templates = "absent/llms"|' out/railway.toml > out/absent.toml
+          sed -e 's|^mach_version = .*|mach_version = "absent/mach-version"|' \
+              -e 's|^templates = .*|templates = "absent/llms"|' out/fast.toml > out/absent.toml
           cid=$(docker run -d --network host -e LISTEN= \
             -v "$PWD/out/absent.toml:/srv/site/absent.toml:ro" site /srv/site/absent.toml)
           up 8000
@@ -244,51 +239,27 @@ jobs:
             -H 'content-type: application/json' --data "$body" http://127.0.0.1:8000/hooks/ecosystem)" = 404
           sleep 3
           docker logs "$cid" > out/absent.log 2>&1
-          grep -q '^site: no build stamp, so a new mach release is not rebuilt for$' out/absent.log
           test "$(grep -c '^site: no llms templates at absent/llms' out/absent.log)" = 1
           for name in catalog performance; do
             test "$(grep -c "^site: no github token is granted, so the $name refresh reads github without one$" out/absent.log)" = 1
           done
           stop "$cid"
           # with github's stub up from the start, the first refresh serves
-          # mach's latest release. started as railway starts it, the server
-          # asks railway's stub for nothing while that release was out before
-          # its image was built, and for one rebuild once another is published
+          # mach's latest release and mach-bench's
           node test/stub/github.js 18212 test-token test/stub/entries.json > out/stub.log &
           stub=$!
-          node test/stub/railway.js 18213 test-railway > out/railway.log &
-          rail=$!
           for i in $(seq 1 50); do
-            if curl -s -o /dev/null http://127.0.0.1:18212/ && curl -s -o /dev/null http://127.0.0.1:18213/; then break; fi
+            if curl -s -o /dev/null http://127.0.0.1:18212/; then break; fi
             sleep 0.2
           done
-          toml=out/railway.toml
-          railway="-e RAILWAY_SERVICE_ID=svc-1 -e RAILWAY_ENVIRONMENT_ID=env-1 -v $PWD/out/built.json:/srv/site/built.json:ro"
+          toml=out/fast.toml
           cid=$(serve)
           up
           SITE_URL=http://127.0.0.1:8080 node --test test/llms.test.js
           SITE_URL=http://127.0.0.1:8080 GITHUB_STUB=http://127.0.0.1:18212 STUB_TOKEN=test-token \
             node --test test/performance.test.js
-          SITE_URL=http://127.0.0.1:8080 RAILWAY_STUB=http://127.0.0.1:18213 \
-            GITHUB_STUB=http://127.0.0.1:18212 STUB_TOKEN=test-token BUILT=6.9.0 \
-            SERVICE=svc-1 ENVIRONMENT=env-1 node --test test/deploy.test.js
           stop "$cid"
-          # without the railway token, a release published after the build is
-          # served and no rebuild is asked for, which is logged once
-          secrets="-e GITHUB_TOKEN=test-token -e ECOSYSTEM_WEBHOOK_SECRET=test-secret"
-          cid=$(serve)
-          up
-          curl -fsS -X POST -H 'authorization: bearer test-token' http://127.0.0.1:18212/mach/releases/v6.12.0
-          for i in $(seq 1 75); do
-            if curl -fsS http://127.0.0.1:8080/healthz | grep -q '^llms_version 6\.12\.0$'; then break; fi
-            sleep 0.2
-          done
-          curl -fsS http://127.0.0.1:8080/healthz | grep -q '^llms_version 6\.12\.0$'
-          sleep 3.5
-          test "$(curl -fsS http://127.0.0.1:18213/calls | node -p 'JSON.parse(require("fs").readFileSync(0)).length')" = 1
-          test "$(docker logs "$cid" 2>&1 | grep -c '^site: no railway token is granted, so a new mach release is not rebuilt for$')" = 1
-          stop "$cid"
-          kill "$stub" "$rail"
+          kill "$stub"
 
   gate:
     if: always()

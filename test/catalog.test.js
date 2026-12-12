@@ -19,7 +19,7 @@ const PORT = process.env.STUB_PORT;
 const TOKEN = process.env.STUB_TOKEN;
 const SECRET = process.env.WEBHOOK_SECRET;
 const FIXTURE = path.join(__dirname, "stub", "entries.json");
-// the mach release the image was built on, as its built.json says
+// the mach release the image was built on, as its mach-version file says
 const BUILT = process.env.MACH_BUILT;
 
 function request(method, urlPath, headers = {}, body = "") {
