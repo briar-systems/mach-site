@@ -1,0 +1,325 @@
+# mach against each language it is measured beside, read from a bench snapshot
+#
+# the subject is the language results.json marks `subject`, and every other
+# language is a comparison: the one owning the reference column first, then
+# the rest in the order the runs hold them. a comparison on a target pairs
+# the subject's column with one of the language's columns inside one run, so
+# both were timed on the same machine in the same interleaved passes.
+#
+# of the runs on a target at the asked level and mode, and the language's
+# variants in each, the pair chosen is the one where the language does best
+# against the subject over the headline tier, unless a setup or a variant is
+# asked for. a setup is a run's name less its host, level and mode, which is
+# the compiler choice mach-bench varies runs by.
+
+use math.scalar;
+use site.bench.snapshot;
+use site.text;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.char.char;
+use std.types.option.opt;
+use std.types.size.usize;
+use std.types.string.str;
+use std.types.view;
+
+# the tier a pair is chosen by and the overview reads
+pub val HEADLINE_TIER: [_]u8 = "workload";
+
+# what a reader narrows the comparison to. an empty setup or variant is each
+# language's fastest, and settle fills an empty level or mode with its default
+pub rec Settings {
+    level: view.View;
+    mode:  view.View;
+    setup: view.View;
+    # a variant as "<lang>:<variant>", which narrows that language alone
+    variant: view.View;
+}
+
+# the subject and one language's column in one run, and the geomean of the
+# subject's time over the language's across the kernels asked about
+pub rec Pair {
+    run:     usize;
+    subject: usize;
+    other:   usize;
+    mean:    snapshot.Mean;
+}
+
+fun s(data: *u8, value: snapshot.Ref) view.View {
+    ret snapshot.string(data, value);
+}
+
+fun lang_of(data: *u8, col: usize) view.View {
+    ret s(data, snapshot.column(data, col).lang);
+}
+
+fun empty() view.View {
+    ret view.view(nil, 0);
+}
+
+# the headline tier when any kernel is in it, else every tier
+pub fun headline_tier(data: *u8) view.View {
+    val head: *snapshot.Header = data::*snapshot.Header;
+    val tier: view.View        = view.view((?HEADLINE_TIER[0])::*char, $length_of(HEADLINE_TIER));
+    var k:    usize            = 0;
+    for (k < head.kernels::usize) {
+        if (text.same(s(data, snapshot.kernel(data, k).tier), tier)) { ret tier; }
+        k = k + 1;
+    }
+    ret empty();
+}
+
+# the first column of the subject language
+pub fun subject(data: *u8) opt[usize] {
+    val head: *snapshot.Header = data::*snapshot.Header;
+    var c:    usize            = 0;
+    for (c < head.columns::usize) {
+        if (snapshot.same_text(s(data, snapshot.column(data, c).role), "subject")) {
+            ret opt[usize].some{c};
+        }
+        c = c + 1;
+    }
+    ret opt[usize].none{};
+}
+
+fun listed(data: *u8, list: *usize, count: usize, lang: view.View) bool {
+    var i: usize = 0;
+    for (i < count) {
+        if (text.same(lang_of(data, list[i]), lang)) { ret true; }
+        i = i + 1;
+    }
+    ret false;
+}
+
+# the languages compared with the subject, each as its first column: the
+# reference's language first, then the rest in the order the runs hold them
+pub fun languages(data: *u8, output: *usize, capacity: usize) usize {
+    val head:  *snapshot.Header = data::*snapshot.Header;
+    val first: opt[usize]       = subject(data);
+    if (sel first.none) { ret 0; }
+    val mine:  view.View = lang_of(data, first.some);
+    var count: usize     = 0;
+    var pass:  u8        = 0;
+    for (pass < 2) {
+        var c: usize = 0;
+        for (c < head.columns::usize && count < capacity) {
+            val lang:   view.View = lang_of(data, c);
+            val wanted: bool      = (pass == 1) || snapshot.column(data, c).reference;
+            if (wanted && !text.same(lang, mine) && !listed(data, output, count, lang)) {
+                output[count] = c;
+                count         = count + 1;
+            }
+            c = c + 1;
+        }
+        pass = pass + 1;
+    }
+    ret count;
+}
+
+# a run field the distinct values of which are listed
+pub val BY_TARGET: u8 = 0;
+pub val BY_LEVEL:  u8 = 1;
+pub val BY_MODE:   u8 = 2;
+pub val BY_SETUP:  u8 = 3;
+
+pub fun run_field(data: *u8, r: usize, which: u8) view.View {
+    val item: *snapshot.Run = snapshot.run(data, r);
+    if (which == BY_TARGET) { ret s(data, item.target); }
+    if (which == BY_LEVEL)  { ret s(data, item.level); }
+    if (which == BY_MODE)   { ret s(data, item.mode); }
+    ret setup(data, r);
+}
+
+# the distinct values of a run field, each as the first run holding it
+pub fun distinct(data: *u8, which: u8, output: *usize, capacity: usize) usize {
+    val head:  *snapshot.Header = data::*snapshot.Header;
+    var count: usize            = 0;
+    var r:     usize            = 0;
+    for (r < head.runs::usize && count < capacity) {
+        val value: view.View = run_field(data, r, which);
+        var seen:  bool      = false;
+        var i:     usize     = 0;
+        for (i < count && !seen) {
+            if (text.same(run_field(data, output[i], which), value)) { seen = true; }
+            i = i + 1;
+        }
+        if (!seen) {
+            output[count] = r;
+            count         = count + 1;
+        }
+        r = r + 1;
+    }
+    ret count;
+}
+
+# whether a word of `name` equals `value`
+fun word_is(name: view.View, at: usize, length: usize, value: view.View) bool {
+    ret value.len != 0 && text.same(view.view(?name.data[at], length), value);
+}
+
+# a run's setup: its name less the words naming its host, level and mode, as
+# "gcc" of "ubuntu-latest gcc baseline". empty when nothing is left
+pub fun setup(data: *u8, r: usize) view.View {
+    val item:  *snapshot.Run = snapshot.run(data, r);
+    val name:  view.View     = s(data, item.name);
+    var start: usize         = 0;
+    var end:   usize         = 0;
+    var i:     usize         = 0;
+    var found: bool          = false;
+    for (i < name.len) {
+        if (name.data[i]::u8 == ' ') {
+            i = i + 1;
+            cnt;
+        }
+        var j: usize = i;
+        for (j < name.len && name.data[j]::u8 != ' ') { j = j + 1; }
+        val length: usize = j - i;
+        val known:  bool  = word_is(name, i, length, s(data, item.host))
+            || word_is(name, i, length, s(data, item.level))
+            || word_is(name, i, length, s(data, item.mode));
+        if (!known) {
+            if (!found) { start = i; }
+            end   = j;
+            found = true;
+        }
+        i = j;
+    }
+    if (!found) { ret empty(); }
+    ret view.view(?name.data[start], end - start);
+}
+
+# the column of a language in a run that is the variant asked for, or any
+fun variant_allowed(data: *u8, col: usize, settings: *Settings) bool {
+    val want: view.View = settings.variant;
+    if (want.len == 0) { ret true; }
+    val lang: view.View = lang_of(data, col);
+    if (want.len <= lang.len || want.data[lang.len]::u8 != ':'
+        || !text.same(view.view(want.data, lang.len), lang)) {
+        ret true;
+    }
+    val variant: view.View = view.view(?want.data[lang.len + 1], want.len - lang.len - 1);
+    ret text.same(s(data, snapshot.column(data, col).variant), variant);
+}
+
+# the geomean of one column's time over another's in the same run, over the
+# kernels a tier and a group admit that the run measured. an empty tier or a
+# missing group admits every one
+pub fun pair_mean(data: *u8, a: usize, b: usize, tier: view.View, grp: opt[usize]) snapshot.Mean {
+    val head:  *snapshot.Header = data::*snapshot.Header;
+    val owner: *snapshot.Run    = snapshot.run(data, snapshot.column(data, a).run::usize);
+    var sum:   f64              = 0.0;
+    var mean:  snapshot.Mean    = snapshot.Mean{value: 0.0, n: 0, total: 0};
+    var k:     usize            = 0;
+    for (k < head.kernels::usize) {
+        val item: *snapshot.Kernel = snapshot.kernel(data, k);
+        k = k + 1;
+        if (tier.len != 0 && !text.same(s(data, item.tier), tier)) { cnt; }
+        if ((sel grp.some) && item.group::usize != grp.some)       { cnt; }
+        if (!snapshot.in_run(data, owner, k - 1))                  { cnt; }
+        mean.total = mean.total + 1;
+        val x: f64 = snapshot.cell(data, a, k - 1);
+        val y: f64 = snapshot.cell(data, b, k - 1);
+        if (x > 0.0 && y > 0.0) {
+            sum    = sum + scalar.ln_f64(x / y);
+            mean.n = mean.n + 1;
+        }
+    }
+    if (mean.n != 0) { mean.value = scalar.exp_f64(sum / mean.n::f64); }
+    ret mean;
+}
+
+fun matches(value: view.View, want: view.View) bool {
+    ret want.len == 0 || text.same(value, want);
+}
+
+# the subject's column in a run
+fun subject_in(data: *u8, r: usize, mine: view.View) opt[usize] {
+    val item: *snapshot.Run = snapshot.run(data, r);
+    var c:    usize         = item.first::usize;
+    for (c < (item.first + item.count)::usize) {
+        if (text.same(lang_of(data, c), mine)) { ret opt[usize].some{c}; }
+        c = c + 1;
+    }
+    ret opt[usize].none{};
+}
+
+# the pair standing for a language on a target, as the settings narrow it.
+# none when no run on the target holds both languages
+pub fun choose(data: *u8, target: view.View, lang: view.View, settings: *Settings) opt[Pair] {
+    val head:  *snapshot.Header = data::*snapshot.Header;
+    val first: opt[usize]       = subject(data);
+    if (sel first.none) { ret opt[Pair].none{}; }
+    val mine: view.View = lang_of(data, first.some);
+    val tier: view.View = headline_tier(data);
+    var best: opt[Pair] = opt[Pair].none{};
+    var top:  f64       = 0.0;
+    var r:    usize     = 0;
+    for (r < head.runs::usize) {
+        val item: *snapshot.Run = snapshot.run(data, r);
+        r = r + 1;
+        if (!text.same(s(data, item.target), target) || !matches(s(data, item.level), settings.level)
+            || !matches(s(data, item.mode), settings.mode) || !matches(setup(data, r - 1), settings.setup)) {
+            cnt;
+        }
+        val own: opt[usize] = subject_in(data, r - 1, mine);
+        if (sel own.none) { cnt; }
+        var c: usize = item.first::usize;
+        for (c < (item.first + item.count)::usize) {
+            val col: usize = c;
+            c = c + 1;
+            if (!text.same(lang_of(data, col), lang) || !variant_allowed(data, col, settings)) { cnt; }
+            val mean: snapshot.Mean = pair_mean(data, own.some, col, tier, opt[usize].none{});
+            if (mean.n == 0) { cnt; }
+            # the larger the subject's time over the language's, the better the language does
+            if ((sel best.none) || mean.value > top) {
+                top  = mean.value;
+                best = opt[Pair].some{Pair{run: r - 1, subject: own.some, other: col, mean: mean}};
+            }
+        }
+    }
+    ret best;
+}
+
+# a language across every target: the geomean of each target's chosen pair
+pub rec Overall {
+    value:   f64;
+    targets: usize;
+}
+
+pub fun overall(data: *u8, lang: view.View, settings: *Settings) Overall {
+    var targets: [snapshot.MAX_RUNS]usize;
+    val count:   usize   = distinct(data, BY_TARGET, ?targets[0], snapshot.MAX_RUNS);
+    var result:  Overall = Overall{value: 0.0, targets: 0};
+    var sum:     f64     = 0.0;
+    var i:       usize   = 0;
+    for (i < count) {
+        val pair: opt[Pair] = choose(data, run_field(data, targets[i], BY_TARGET), lang, settings);
+        i = i + 1;
+        if (sel pair.none) { cnt; }
+        sum            = sum + scalar.ln_f64(pair.some.mean.value);
+        result.targets = result.targets + 1;
+    }
+    if (result.targets != 0) { result.value = scalar.exp_f64(sum / result.targets::f64); }
+    ret result;
+}
+
+# the value of a run field the default names when any run holds it, else the
+# first run's
+fun preferred(data: *u8, which: u8, name: str) view.View {
+    val head: *snapshot.Header = data::*snapshot.Header;
+    var r:    usize            = 0;
+    for (r < head.runs::usize) {
+        if (snapshot.same_text(run_field(data, r, which), name)) { ret run_field(data, r, which); }
+        r = r + 1;
+    }
+    if (head.runs == 0) { ret empty(); }
+    ret run_field(data, 0, which);
+}
+
+# the settings with an unasked level and mode at their defaults: the baseline
+# level and the default mode, or the first run's where no run holds them
+pub fun settle(data: *u8, settings: *Settings) {
+    if (settings.level.len == 0) { settings.level = preferred(data, BY_LEVEL, "baseline"); }
+    if (settings.mode.len == 0)  { settings.mode = preferred(data, BY_MODE, "default"); }
+}

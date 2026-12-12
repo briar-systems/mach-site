@@ -6,7 +6,7 @@
         <title>Mach Performance</title>
         <meta
             name="description"
-            content="How fast is Mach? mach-bench runs the same kernels in Mach and in C on every primary GitHub-hosted runner and reports Mach's time as a ratio against C's."
+            content="How fast is mach? mach against every language mach-bench measures, on every target it runs on, program by program."
         />
         <meta name="theme-color" content="#000000" />
         <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
@@ -72,33 +72,28 @@
             </div>
         </nav>
 
-                <div class="page" tabindex="-1" autofocus>
+        <div class="page" tabindex="-1" autofocus>
             <main class="perf">
-                <section class="section wrap" aria-labelledby="perf-title">
+                <section class="section wrap perf-top" aria-labelledby="perf-title">
                     <div class="split split-head">
                         <div class="section-head">
                             <p class="label">performance</p>
-                            <h1 id="perf-title">How fast is Mach.</h1>
+                            <h1 id="perf-title">How fast is mach?</h1>
                         </div>
-                        <div class="perf-intro">
-                            <p class="prose">
-                                <a class="eco-link" href="https://github.com/briar-systems/mach-bench" target="_blank">mach-bench</a>
-                                runs the same kernels in Mach and in C, on the same data at the same
-                                instruction-set level, on every primary GitHub-hosted runner. Each
-                                number is a language's time over C's, within one run on one host.
-                                Lower is faster, and 1.00x is parity.
-                            </p>
-                            <p class="note">{{stats}}</p>
-                        </div>
+                        <p class="prose perf-lede">
+                            The same programs in mach and in each language
+                            <a class="eco-link" href="https://github.com/briar-systems/mach-bench" target="_blank">mach-bench</a>
+                            measures, timed together on the same machines. Right of even, mach is faster.
+                        </p>
                     </div>
                     {{notice}}
-                    {{headline}}
-                    {{filters}}
+                    {{overview}}
                 </section>
-                {{tiers}}
+                {{targets}}
                 {{kernels}}
             </main>
 
+            <footer class="perf-status">{{status}}</footer>
             <footer class="bar">
                 <div class="wrap bar-inner">
                     <span class="bar-brand"><svg class="mark" aria-hidden="true"><use href="#mark" /></svg>mach<span class="badge-version"></span></span>
@@ -117,5 +112,6 @@
         </div>
 
         <script src="/assets/version.js" defer></script>
+        <script src="/assets/perf.js" defer></script>
     </body>
 </html>

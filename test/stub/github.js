@@ -12,8 +12,9 @@
 // through a redirect to /bench/blob/, as github's storage answers it, from
 // test/stub/bench/results.json. POST /bench/releases/<tag> publishes a release
 // now whose results.json is test/stub/bench/interleaved.json, the same records
-// with the runs interleaved, and makes it the latest. the listing and the
-// downloads need no token,
+// with the runs interleaved, and makes it the latest. ?results=<name> serves
+// test/stub/bench/<name>.json in its place. the listing and the downloads need
+// no token,
 // and the blob refuses a request that carries one, as the storage host would.
 // every other route requires the bearer token given.
 // usage: node test/stub/github.js <port> <token> <listing.json>
@@ -33,8 +34,8 @@ const RELEASED = new Set([MACH_TAG]);
 
 // mach-bench's latest release, and the results.json each release serves
 let bench_latest = { tag: "v0.6.1", published: "2026-12-12T02:00:56Z" };
-const BENCH_RESULTS = new Map([["v0.6.1", path.join(__dirname, "bench", "results.json")]]);
-const BENCH_INTERLEAVED = path.join(__dirname, "bench", "interleaved.json");
+const BENCH_DIR = path.join(__dirname, "bench");
+const BENCH_RESULTS = new Map([["v0.6.1", path.join(BENCH_DIR, "results.json")]]);
 
 const REPOS = {
   "briar-systems/mach": { stars: 137, forks: 5, pushed: "2026-09-27T10:33:26Z", license: { spdxId: "MIT", name: "MIT License" }, release: { tagName: "v6.6.0", publishedAt: "2026-09-28T05:48:18Z" } },
@@ -79,12 +80,14 @@ function mach(url) {
 function bench(req, base) {
   const url = req.url;
   const refused = { status: 401, headers: { "content-type": "application/json" }, body: '{"message":"Bad credentials"}' };
-  const published = /^\/bench\/releases\/(v\d+\.\d+\.\d+)$/.exec(url);
+  const published = /^\/bench\/releases\/(v\d+\.\d+\.\d+)(?:\?results=([a-z]+))?$/.exec(url);
   if (req.method === "POST") {
     if (req.headers.authorization !== `bearer ${TOKEN}`) { return refused; }
     if (!published) { return { status: 404, headers: {}, body: "" }; }
     bench_latest = { tag: published[1], published: new Date().toISOString().replace(/\.\d+Z$/, "Z") };
-    BENCH_RESULTS.set(published[1], BENCH_INTERLEAVED);
+    const file = path.join(BENCH_DIR, `${published[2] || "interleaved"}.json`);
+    if (!fs.existsSync(file)) { return { status: 404, headers: {}, body: "" }; }
+    BENCH_RESULTS.set(published[1], file);
     return { status: 204, headers: {}, body: "" };
   }
   if (url === "/bench/api/releases/latest") {

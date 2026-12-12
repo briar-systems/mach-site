@@ -256,7 +256,8 @@ pub fun ecosystem(ctx: ptr, request_context: *context.Context, slot: *ptr) handl
     ret respond(request_context, 200, "text/html", text.written(?b));
 }
 
-# GET /performance/: mach-bench's latest results, filtered as the query asks
+# GET /performance/: mach-bench's latest results, at the target, language and
+# settings the query asks for
 pub fun performance_page(ctx: ptr, request_context: *context.Context, slot: *ptr)
     handler.Result {
     @slot = nil;
@@ -274,14 +275,15 @@ pub fun performance_page(ctx: ptr, request_context: *context.Context, slot: *ptr
     var values: form.Form = decoded.form;
 
     var shown: performance.Page;
-    shown.ask       = performance.default_ask();
-    shown.ask.host  = field_value(?values, "host");
-    shown.ask.lang  = field_value(?values, "lang");
-    shown.ask.tier  = field_value(?values, "tier");
-    shown.ask.group = field_value(?values, "group");
-    shown.ask.run   = field_value(?values, "run");
-    shown.data      = nil;
-    shown.len       = 0;
+    shown.ask         = performance.default_ask();
+    shown.ask.target  = field_value(?values, "target");
+    shown.ask.lang    = field_value(?values, "lang");
+    shown.ask.level   = field_value(?values, "level");
+    shown.ask.mode    = field_value(?values, "mode");
+    shown.ask.setup   = field_value(?values, "setup");
+    shown.ask.variant = field_value(?values, "variant");
+    shown.data        = nil;
+    shown.len         = 0;
     var lease:  hedge_task.Lease;
     val leased: bool = bench_refresh.read(state.bench, ?lease);
     if (leased) {
