@@ -27,6 +27,9 @@ use std.types.view;
 #[embed("performance.html")]
 val TEMPLATE: [_]u8;
 
+# how the template's sprite names a language's mark, as id="lang-<key>"
+val LANG_ID: [_]u8 = "id=\"lang-";
+
 # the ratio a benchmark table's bars end at, past which a bar is marked clipped
 val DETAIL_SCALE_MAX: f64 = 3.0;
 
@@ -100,6 +103,25 @@ fun tier_view(page: *Page, i: usize) view.View {
 
 fun lang_view(page: *Page, i: usize) view.View {
     ret s(page.data, snapshot.column(page.data, page.langs[i]).lang);
+}
+
+# the mark for a language key, when the template's sprite holds a #lang-<key> symbol
+fun put_lang_icon(b: *text.Buf, lang: view.View) {
+    val idlen:  usize = $length_of(LANG_ID);
+    val length: usize = $length_of(TEMPLATE);
+    if (lang.len == 0) { ret; }
+    var i: usize = 0;
+    for (i + idlen + lang.len < length) {
+        if (text.same(view.view((?TEMPLATE[i])::*char, idlen), view.view((?LANG_ID[0])::*char, idlen))
+            && text.same(view.view((?TEMPLATE[i + idlen])::*char, lang.len), lang)
+            && TEMPLATE[i + idlen + lang.len] == '"') {
+            text.put_str(b, "<svg class=\"perf-lang-icon\" aria-hidden=\"true\"><use href=\"#lang-");
+            text.put_html(b, lang);
+            text.put_str(b, "\" /></svg>");
+            ret;
+        }
+        i = i + 1;
+    }
 }
 
 fun lang_title(page: *Page, i: usize) view.View {
@@ -546,6 +568,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
         if (is_subject_col(page, page.langs[li])) { text.put_str(b, " is-subject"); }
         or (col.reference)                        { text.put_str(b, " is-base"); }
         text.put_str(b, "\"><span class=\"perf-col-title\">");
+        put_lang_icon(b, lang_view(page, li));
         text.put_html(b, lang_title(page, li));
         text.put_str(b, "</span>");
         if (col.reference) {
@@ -692,7 +715,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
         text.put_str(b, "</tr></tfoot>");
     }
     text.put_str(b, "</table></div></div>");
-    text.put_str(b, "<p class=\"note perf-ov-note\">Every column in a run is timed on the same machine in interleaved passes, reporting the fastest round. Ratios are geometric means relative to each run's reference (1.00x), so lower is faster. Cross-run geomeans appear only for languages measured in every listed run. Select a run to inspect its benchmarks below.</p></div>");
+    text.put_str(b, "<p class=\"note perf-ov-note\">Every column in a run is timed on the same machine in interleaved passes, reporting the fastest round. Ratios are geometric means relative to each run's reference (1.00x), so lower is faster. Cross-run geomeans appear only for languages measured in every listed run. Select a run to inspect its benchmarks below. Language marks are from <a class=\"eco-link\" href=\"https://simpleicons.org\" target=\"_blank\" rel=\"noopener\">Simple Icons</a>: C and Go under CC0, the Rust logo (Rust Foundation) and the Zig mark (Zig Software Foundation) under <a class=\"eco-link\" href=\"https://creativecommons.org/licenses/by-sa/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY-SA 4.0</a>.</p></div>");
 }
 
 # sorted horizontal bar card for one tier inside the selected run
@@ -745,6 +768,7 @@ fun put_summary_card(b: *text.Buf, page: *Page, r: usize, base: usize, tier: vie
         if (is_subject_col(page, cols[i])) { text.put_str(b, " is-subject"); }
         or (cols[i] == base)               { text.put_str(b, " is-base"); }
         text.put_str(b, "\"><div class=\"perf-bar-who\"><span class=\"perf-bar-lang\">");
+        put_lang_icon(b, s(data, c.lang));
         text.put_html(b, s(data, c.title));
         text.put_str(b, "</span><span class=\"perf-bar-var\">");
         put_col_short_label(b, data, cols[i]);
@@ -844,6 +868,7 @@ fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usiz
         if (is_subject_col(page, cols[ci])) { text.put_str(b, " is-subject"); }
         or (cols[ci] == base)               { text.put_str(b, " is-base"); }
         text.put_str(b, "\"><span class=\"perf-col-title\">");
+        put_lang_icon(b, s(data, col.lang));
         text.put_html(b, s(data, col.title));
         text.put_str(b, "</span><span class=\"perf-col-sub\">");
         put_col_short_label(b, data, cols[ci]);

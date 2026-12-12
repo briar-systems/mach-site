@@ -129,10 +129,13 @@ function checkOverview(page, doc) {
   const payload = JSON.parse(jsonMatch[1]);
   assert.equal(payload.runs.length, m.runs.length);
   assert.equal(payload.kernels.length, m.kernels.length);
-  // language columns appear in reference, subject, peers order
+  // language columns appear in reference, subject, peers order, each with the
+  // mark the page's sprite holds for its key
   let at = 0;
   for (const lang of m.langs) {
-    const hdr = `<span class="perf-col-title">${m.titles.get(lang)}</span>`;
+    assert.ok(page.includes(`<symbol id="lang-${lang}" `), `the sprite holds ${lang}'s mark`);
+    const icon = `<svg class="perf-lang-icon" aria-hidden="true"><use href="#lang-${lang}" /></svg>`;
+    const hdr = `<span class="perf-col-title">${icon}${m.titles.get(lang)}</span>`;
     const found = page.indexOf(hdr, at);
     assert.ok(found > at, `${lang} column header in order`);
     at = found;
