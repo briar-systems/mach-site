@@ -1,6 +1,8 @@
 User-agent: *
 Allow: /
 
+Sitemap: https://machlang.org/sitemap.xml
+
 # guides for language models (llmstxt.org), rebuilt within 15 minutes of each mach release
 # llms.txt: https://machlang.org/llms.txt
 # llms-full.txt: https://machlang.org/llms-full.txt

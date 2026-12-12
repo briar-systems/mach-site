@@ -10,3 +10,7 @@ public/docs/search.js
 public/docs/versions.json
 public/docs/*/
 /dep/
+# the news pages and the sitemap are built by .github/scripts/build-news.js and
+# build-sitemap.js, which also write the home page's latest items
+public/news/
+public/sitemap.xml

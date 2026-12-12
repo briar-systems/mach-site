@@ -18,6 +18,7 @@ const TYPES = {
   css: "text/css; charset=utf-8",
   js: "text/javascript; charset=utf-8",
   json: "application/json",
+  xml: "application/xml",
   txt: "text/plain; charset=utf-8",
   mach: "text/plain; charset=utf-8",
   sh: "application/x-sh",
@@ -26,7 +27,7 @@ const TYPES = {
   png: "image/png",
   wasm: "application/wasm",
 };
-const COMPRESSED = new Set(["html", "css", "js", "json", "txt", "mach", "sh", "ps1", "svg", "wasm"]);
+const COMPRESSED = new Set(["html", "css", "js", "json", "xml", "txt", "mach", "sh", "ps1", "svg", "wasm"]);
 
 // the cache-control hedge.toml assigns a path
 function cacheControl(urlPath) {
@@ -101,13 +102,13 @@ test("a matching etag is answered 304 with its caching", async () => {
 });
 
 test("directories serve their index and a bare directory redirects", async () => {
-  for (const p of ["/", "/docs/", "/playground/"]) {
+  for (const p of ["/", "/docs/", "/playground/", "/news/", "/news/kind/release/"]) {
     const res = await get(p);
     assert.equal(res.status, 200, p);
     assert.equal(res.headers["content-type"], TYPES.html, p);
     assert.deepEqual(res.body, fs.readFileSync(path.join(PUBLIC, p, "index.html")), p);
   }
-  for (const p of ["/docs", "/playground"]) {
+  for (const p of ["/docs", "/playground", "/news"]) {
     const res = await get(p);
     assert.equal(res.status, 301, p);
     assert.equal(res.headers.location, `${p}/`, p);

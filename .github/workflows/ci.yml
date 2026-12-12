@@ -87,6 +87,9 @@ jobs:
       - name: Run the header tests
         run: node --test test/nav.test.js
 
+      - name: Run the news and sitemap tests
+        run: node --test test/news.test.js
+
       - name: Run the performance tests
         run: node --test test/performance.test.js
 
@@ -137,11 +140,13 @@ jobs:
 
       # the serve test compares each page the image serves with the checkout's,
       # and the llms test builds the templates from the guide the image fetched
-      - name: Build the docs pages the image holds
+      - name: Build the docs pages, the news and the sitemap the image holds
         run: |
           set -eu
           node .github/scripts/fetch-guide.js
           node .github/scripts/build-docs.js
+          node .github/scripts/build-news.js
+          node .github/scripts/build-sitemap.js
 
       # the catalog and the llms files read a local stub of github. the catalog
       # test starts it after checking the cold start without it, and the llms

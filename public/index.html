@@ -9,6 +9,8 @@
             content="Mach is a self-hosted, explicitly typed systems language with its own code generators and linker, compiling to native CPUs, freestanding targets, WebAssembly and SPIR-V GPU shaders."
         />
         <meta name="theme-color" content="#000000" />
+        <link rel="canonical" href="https://machlang.org/" />
+        <link rel="alternate" type="application/atom+xml" href="/news/feed.xml" title="mach news" />
         <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
         <link rel="alternate" type="text/plain" href="/llms-full.txt" title="llms-full.txt" />
         <link rel="icon" type="image/svg+xml" href="assets/mach-tile.svg" />
@@ -141,6 +143,7 @@
                     <a href="playground/">playground</a>
                     <a href="ecosystem/">ecosystem</a>
                     <a href="performance/">performance</a>
+                    <a href="news/">news</a>
                     <a href="https://github.com/briar-systems/mach/blob/main/CHANGELOG.md" target="_blank" rel="noopener" class="nav-extra">changelog</a>
                     <div class="nav-icons">
                         <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank" rel="noopener" class="nav-icon" aria-label="Mach on Discord" title="Discord">
@@ -238,6 +241,24 @@
             </section>
 
             <main>
+                <!-- news: written by .github/scripts/build-news.js from news/ -->
+                <section class="section wrap news-latest" aria-labelledby="news-latest-title">
+                    <div class="showcase-head">
+                        <div class="section-head">
+                            <p class="label">news</p>
+                            <h2 id="news-latest-title">Latest</h2>
+                        </div>
+                        <a href="/news/" class="more">all news <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                    </div>
+                    <div class="news-list news-list-latest">
+                        <article class="news-item">
+                            <p class="news-dateline"><span class="news-kind">release</span><time datetime="2026-12-12">12 December 2026</time></p>
+                            <h3 class="news-item-title"><a href="/news/mach-8-2-0/">Mach 8.2.0</a></h3>
+                            <p class="news-summary">Mach 8.2.0 lists the isa levels, extensions and emit views each target accepts in mach info targets, and takes mirl 0.19.4 for smaller and faster optimized code, with one known regression in nbody.</p>
+                        </article>
+                    </div>
+                </section>
+                <!-- /news -->
                 <section class="section wrap showcase" aria-labelledby="showcase-title">
                     <div class="showcase-head">
                         <div class="section-head">
@@ -592,6 +613,7 @@ fun main(argc: i64, argv: **u8) i64 {
                         <a href="playground/">playground</a>
                         <a href="ecosystem/">ecosystem</a>
                         <a href="performance/">performance</a>
+                        <a href="news/">news</a>
                         <a href="https://github.com/briar-systems/mach" target="_blank">github</a>
                         <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank">discord</a>
                         <a href="https://github.com/briar-systems/mach/releases" target="_blank">releases</a>

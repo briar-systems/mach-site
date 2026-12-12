@@ -9,7 +9,8 @@
 # build: installs the latest mach release and fetches the same release built
 # for wasi, realizes the dependencies mach.toml pins, builds the server in
 # release and runs its tests. generate: fetches mach's guide for every release
-# that has one and builds the docs pages from them, builds the site's half of
+# that has one and builds the docs pages from them, builds the news pages, the
+# home page's latest items and the sitemap, builds the site's half of
 # llms.txt and llms-full.txt from the newest, which the server completes with
 # mach's latest release, packs the libraries the playground's compiler builds
 # against and runs the playground's tests on that compiler. static: public/
@@ -46,12 +47,17 @@ WORKDIR /site
 # mach's refs name the releases to document. fetched as a build input, so a
 # build after a new tag fetches the guides again and never reuses this layer
 ADD https://github.com/briar-systems/mach.git/info/refs?service=git-upload-pack /refs
-COPY .github/scripts/fetch-guide.js .github/scripts/build-docs.js .github/scripts/build-llms.js .github/scripts/build-playground-libs.js .github/scripts/
+COPY .github/scripts/fetch-guide.js .github/scripts/markdown.js .github/scripts/build-docs.js .github/scripts/build-news.js .github/scripts/build-sitemap.js .github/scripts/build-llms.js .github/scripts/build-playground-libs.js .github/scripts/
 COPY public public
+COPY news news
+# the pages the server renders, which the sitemap lists by their canonical addresses
+COPY src/web/*.html src/web/
 COPY --from=build /src/dep/std dep/std
 COPY --from=build /src/dep/shader dep/shader
 RUN node .github/scripts/fetch-guide.js /guide --refs /refs ${GUIDE} \
-    && node .github/scripts/build-docs.js /guide /docs \
+    && node .github/scripts/build-docs.js /guide public/docs \
+    && node .github/scripts/build-news.js news public \
+    && node .github/scripts/build-sitemap.js public src/web \
     && node .github/scripts/build-llms.js /out /guide
 # the playground as the image serves it, and its tests on that compiler
 COPY --from=build /opt/wasm/mach.wasm public/playground/mach.wasm
@@ -59,13 +65,13 @@ COPY test/playground.test.js test/playground.test.js
 RUN node .github/scripts/build-playground-libs.js public/playground/libs.json \
     && node --test test/playground.test.js
 
+# public/ as generate leaves it: the docs, the news, the home page's latest
+# items, the sitemap, and the playground's compiler, the release itself built
+# for wasi, with its libraries
 FROM build AS static
-COPY public public
-COPY --from=generate /docs/ public/docs/
-# the playground's compiler is the release itself, built for wasi
-COPY --from=generate /site/public/playground/libs.json /site/public/playground/mach.wasm public/playground/
+COPY --from=generate /site/public public
 RUN find public -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \
-        -o -name '*.svg' -o -name '*.txt' -o -name '*.json' -o -name '*.mach' \
+        -o -name '*.svg' -o -name '*.txt' -o -name '*.json' -o -name '*.xml' -o -name '*.mach' \
         -o -name '*.sh' -o -name '*.ps1' -o -name '*.wasm' \) \
         -exec gzip -9 -k -n {} \; -exec brotli -q 11 -k {} \;
 
