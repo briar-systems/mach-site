@@ -164,11 +164,13 @@ jobs:
           # the same, with every release read every second, so one published
           # during a test is noticed within it
           sed -e 's|^period_seconds = .*|period_seconds = 1|' out/stub.toml > out/fast.toml
-          # the release the image itself was built on
+          # the mach and std releases the image itself was built on
           image=$(docker create site)
           docker cp "$image:/srv/site/mach-version" out/image-mach-version
+          docker cp "$image:/srv/site/std-version" out/image-std-version
           docker rm "$image" > /dev/null
           built=$(cat out/image-mach-version)
+          std=$(cat out/image-std-version)
           toml=out/stub.toml
           secrets="-e GITHUB_TOKEN=test-token -e ECOSYSTEM_WEBHOOK_SECRET=test-secret"
           # the first argument, when given, is the snapshot path the volume keeps
@@ -195,7 +197,7 @@ jobs:
           up
           SITE_URL=http://127.0.0.1:8080 node --test test/serve.test.js
           SITE_URL=http://127.0.0.1:8080 STUB_PORT=18212 STUB_TOKEN=test-token \
-            WEBHOOK_SECRET=test-secret MACH_BUILT="$built" node --test test/catalog.test.js
+            WEBHOOK_SECRET=test-secret MACH_BUILT="$built" STD_BUILT="$std" node --test test/catalog.test.js
           stop "$cid"
           # the stub is gone with its test, so github is unreachable: a restart
           # serves the catalog kept on the volume and reports its age
@@ -209,7 +211,7 @@ jobs:
           # and no llms files until github answers
           cid=$(serve)
           up
-          test "$(curl -sS http://127.0.0.1:8080/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\nperformance_version none\nmach_version %s' "$built")"
+          test "$(curl -sS http://127.0.0.1:8080/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\nperformance_version none\nmach_version %s\nstd_version %s' "$built" "$std")"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ecosystem.json)" = 503
           curl -fsS http://127.0.0.1:8080/performance/ | grep -q 'Benchmark results are unavailable right now'
           for f in llms.txt llms-full.txt; do
@@ -221,11 +223,12 @@ jobs:
           # templates, with github unreachable and every period a second. the
           # server starts, serves what it can and logs each absence once
           sed -e 's|^mach_version = .*|mach_version = "absent/mach-version"|' \
+              -e 's|^std_version = .*|std_version = "absent/std-version"|' \
               -e 's|^templates = .*|templates = "absent/llms"|' out/fast.toml > out/absent.toml
           cid=$(docker run -d --network host -e LISTEN= \
             -v "$PWD/out/absent.toml:/srv/site/absent.toml:ro" site /srv/site/absent.toml)
           up 8000
-          test "$(curl -sS http://127.0.0.1:8000/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\nperformance_version none\nmach_version none')"
+          test "$(curl -sS http://127.0.0.1:8000/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\nperformance_version none\nmach_version none\nstd_version none')"
           for p in / /ecosystem/ /performance/; do
             test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000$p)" = 200
           done

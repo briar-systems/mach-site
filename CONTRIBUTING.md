@@ -26,8 +26,8 @@ server starts without it:
   lower rate limit. The ecosystem catalog needs github's graphql api, which
   refuses anonymous reads, so `/ecosystem/` reports the catalog unavailable.
 - `ECOSYSTEM_WEBHOOK_SECRET` absent: `/hooks/ecosystem` answers 404.
-- No `mach-version` file, which the image's build writes: `/healthz` reports
-  `mach_version none`.
+- No `mach-version` or `std-version` file, which the image's build writes:
+  `/healthz` reports `mach_version none` and `std_version none`.
 - No llms templates: `/llms.txt` and `/llms-full.txt` answer 503.
 - No docs pages: `/docs/` answers 404.
 
@@ -46,14 +46,20 @@ and the llms templates to `out/llms`, where `hedge.toml` points the server.
 
 ## Deploying
 
-Railway builds the image from `main` and deploys it on every push, and the
-build takes mach's latest release. A mach release needs a deploy of its own,
-so mach's `cd.yml`, once a release has published, dispatches this
-repository's `cd.yml`, which asks Railway to deploy the service again from
-its source with the `RAILWAY_TOKEN` repository secret. Dispatching `cd.yml`
-from the Actions tab does the same by hand. The server never watches for
-releases itself. `/healthz` reports the release the serving image was built
-on as `mach_version`.
+Railway builds the image from `main` and deploys it on every push. The build
+takes mach's latest release, and builds the server and the playground's
+libraries against mach-std's latest release in place of the std `mach.toml`
+pins, which is what a checkout builds against. A std release the site does not
+build on fails the image build, and the deployment that is serving stays.
+
+A mach or mach-std release needs a deploy of its own, so each one's `cd.yml`,
+once a release has published, dispatches this repository's `cd.yml`, which
+asks Railway to deploy the service again from its source with the
+`RAILWAY_TOKEN` repository secret. Dispatching `cd.yml` from the Actions tab
+does the same by hand. The server never watches for releases itself.
+`/healthz` reports the releases the serving image was built on as
+`mach_version` and `std_version`, and the playground's status bar names the
+std it mounts.
 
 ## News
 

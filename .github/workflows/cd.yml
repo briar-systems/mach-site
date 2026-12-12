@@ -1,9 +1,9 @@
 name: Deploy
 
-# mach's cd.yml dispatches this once a mach release has published, since the
-# image is built on mach's latest release. it asks railway to deploy the site
-# again from its source, waits for that deployment, and checks that /healthz
-# reports the release. a dispatch by hand does the same
+# mach's and mach-std's cd.yml dispatch this once a release has published,
+# since the image is built on the latest release of each. it asks railway to
+# deploy the site again from its source, waits for that deployment, and checks
+# that /healthz reports both releases. a dispatch by hand does the same
 on:
   workflow_dispatch:
 
@@ -65,15 +65,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          latest=$(gh release view -R briar-systems/mach --json tagName -q .tagName)
+          mach=$(gh release view -R briar-systems/mach --json tagName -q .tagName)
+          std=$(gh release view -R briar-systems/mach-std --json tagName -q .tagName)
           for i in $(seq 1 30); do
             health=$(curl -fsS https://machlang.org/healthz || true)
-            if grep -qx "mach_version ${latest#v}" <<< "$health"; then
+            if grep -qx "mach_version ${mach#v}" <<< "$health" && grep -qx "std_version ${std#v}" <<< "$health"; then
               echo "$health"
               exit 0
             fi
             sleep 10
           done
-          echo "::error::machlang.org/healthz does not report mach $latest"
+          echo "::error::machlang.org/healthz does not report mach $mach and std $std"
           echo "$health"
           exit 1
