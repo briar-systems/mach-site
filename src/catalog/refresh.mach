@@ -115,7 +115,6 @@ pub rec Refresher {
     meta_len:   usize;
     doc:        [DOC_BYTES]u8;
     doc_len:    usize;
-    detail:     [256]u8;
     # storage for parsing the listing, and for parsing each query's answer
     listing_heap:  A.Allocator;
     listing_state: fixed.FixedState;

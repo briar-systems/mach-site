@@ -129,7 +129,6 @@ pub rec Refresher {
     fetched:     usize;
     sources:     [SOURCE_BYTES]u8;
     source_len:  usize;
-    detail:      [256]u8;
     heap:        A.Allocator;
     heap_state:  fixed.FixedState;
     arena:       [ARENA_BYTES]u8;
