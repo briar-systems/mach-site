@@ -6,7 +6,7 @@
         <title>Mach Performance</title>
         <meta
             name="description"
-            content="How fast is Mach? mach-bench runs the same kernels in Mach and in C on every primary GitHub-hosted runner and reports Mach's time as a ratio against C's."
+            content="Benchmark results for Mach across supported targets, timed side by side against other languages in mach-bench."
         />
         <meta name="theme-color" content="#000000" />
         <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
@@ -58,7 +58,7 @@
                     <a href="/docs/">docs</a>
                     <a href="/playground/">playground</a>
                     <a href="/ecosystem/">ecosystem</a>
-                    <a href="/performance/" aria-current="page">performance<span class="nav-badge" data-performance-badge></span></a>
+                    <a href="/performance/" aria-current="page">performance</a>
                     <a href="https://github.com/briar-systems/mach/blob/main/CHANGELOG.md" target="_blank" rel="noopener" class="nav-extra">changelog</a>
                     <div class="nav-icons">
                         <a href="https://discord.com/invite/dfWG9NhGj7" target="_blank" rel="noopener" class="nav-icon" aria-label="Mach on Discord" title="Discord">
@@ -72,31 +72,18 @@
             </div>
         </nav>
 
-                <div class="page" tabindex="-1" autofocus>
-            <main class="perf">
-                <section class="section wrap" aria-labelledby="perf-title">
-                    <div class="split split-head">
-                        <div class="section-head">
-                            <p class="label">performance</p>
-                            <h1 id="perf-title">How fast is Mach.</h1>
-                        </div>
-                        <div class="perf-intro">
-                            <p class="prose">
-                                <a class="eco-link" href="https://github.com/briar-systems/mach-bench" target="_blank">mach-bench</a>
-                                runs the same kernels in Mach and in C, on the same data at the same
-                                instruction-set level, on every primary GitHub-hosted runner. Each
-                                number is a language's time over C's, within one run on one host.
-                                Lower is faster, and 1.00x is parity.
-                            </p>
-                            <p class="note">{{stats}}</p>
-                        </div>
-                    </div>
+        <div class="page" tabindex="-1" autofocus>
+            <main class="perf" data-perf>
+                <section class="wrap perf-top" aria-labelledby="perf-title">
+                    <header class="perf-head">
+                        <h1 id="perf-title" class="visually-hidden">Performance</h1>
+                        {{release}}
+                        {{summary}}
+                    </header>
                     {{notice}}
-                    {{headline}}
-                    {{filters}}
+                    {{overview}}
                 </section>
-                {{tiers}}
-                {{kernels}}
+                {{run}}
             </main>
 
             <footer class="bar">
@@ -116,7 +103,8 @@
             </footer>
         </div>
 
+        <script type="application/json" id="perf-data">{{data}}</script>
         <script src="/assets/version.js" defer></script>
-        <script src="/assets/badge.js" defer></script>
+        <script src="/assets/perf.js" defer></script>
     </body>
 </html>

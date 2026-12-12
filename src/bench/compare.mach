@@ -1,0 +1,370 @@
+# run, language and column comparisons read from a bench snapshot
+#
+# every run times all of its columns together on the same machine in
+# interleaved passes, anchored by its reference column. ratios are always
+# computed within one run (`col / base`), where lower means faster.
+
+use math.scalar;
+use site.bench.snapshot;
+use site.text;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.char.char;
+use std.types.option.opt;
+use std.types.size.usize;
+use std.types.string.str;
+use std.types.view;
+
+# the tier led with when present
+val HEADLINE_TIER: [_]u8 = "workload";
+
+# a geomean of ratios (`col / base`), over `n` of the `total` kernels covered
+pub rec Mean {
+    value: f64;
+    n:     usize;
+    total: usize;
+}
+
+fun s(data: *u8, value: snapshot.Ref) view.View {
+    ret snapshot.string(data, value);
+}
+
+fun lang_of(data: *u8, col: usize) view.View {
+    ret s(data, snapshot.column(data, col).lang);
+}
+
+fun empty() view.View {
+    ret view.view(nil, 0);
+}
+
+# the headline tier when any kernel is in it, else the first kernel's tier
+fun headline_tier(data: *u8) view.View {
+    val head: *snapshot.Header = data::*snapshot.Header;
+    val tier: view.View        = view.view((?HEADLINE_TIER[0])::*char, $length_of(HEADLINE_TIER));
+    var k:    usize            = 0;
+    for (k < head.kernels::usize) {
+        if (text.same(s(data, snapshot.kernel(data, k).tier), tier)) { ret tier; }
+        k = k + 1;
+    }
+    if (head.kernels == 0) { ret empty(); }
+    ret s(data, snapshot.kernel(data, 0).tier);
+}
+
+# distinct tiers, each as the first kernel index holding it, headline first
+pub fun tiers(data: *u8, output: *usize, capacity: usize) usize {
+    val head:     *snapshot.Header = data::*snapshot.Header;
+    val headline: view.View        = headline_tier(data);
+    var count:    usize            = 0;
+    var pass:     u8               = 0;
+    for (pass < 2) {
+        var k: usize = 0;
+        for (k < head.kernels::usize && count < capacity) {
+            val t:      view.View = s(data, snapshot.kernel(data, k).tier);
+            val wanted: bool      = (pass == 1) || text.same(t, headline);
+            if (wanted && t.len != 0) {
+                var seen: bool  = false;
+                var i:    usize = 0;
+                for (i < count && !seen) {
+                    if (text.same(s(data, snapshot.kernel(data, output[i]).tier), t)) { seen = true; }
+                    i = i + 1;
+                }
+                if (!seen) {
+                    output[count] = k;
+                    count         = count + 1;
+                }
+            }
+            k = k + 1;
+        }
+        pass = pass + 1;
+    }
+    ret count;
+}
+
+# the first column of the subject language
+pub fun subject(data: *u8) opt[usize] {
+    val head: *snapshot.Header = data::*snapshot.Header;
+    var c:    usize            = 0;
+    for (c < head.columns::usize) {
+        if (snapshot.same_text(s(data, snapshot.column(data, c).role), "subject")) {
+            ret opt[usize].some{c};
+        }
+        c = c + 1;
+    }
+    ret opt[usize].none{};
+}
+
+fun listed(data: *u8, list: *usize, count: usize, lang: view.View) bool {
+    var i: usize = 0;
+    for (i < count) {
+        if (text.same(lang_of(data, list[i]), lang)) { ret true; }
+        i = i + 1;
+    }
+    ret false;
+}
+
+# every distinct language across all runs, each as its first column index:
+# reference language first, subject second, then peers in run order
+pub fun all_languages(data: *u8, output: *usize, capacity: usize) usize {
+    val head:  *snapshot.Header = data::*snapshot.Header;
+    val first: opt[usize]       = subject(data);
+    var count: usize            = 0;
+    var pass:  u8               = 0;
+    for (pass < 3) {
+        var c: usize = 0;
+        for (c < head.columns::usize && count < capacity) {
+            val lang:   view.View = lang_of(data, c);
+            var wanted: bool      = false;
+            if (pass == 0) { wanted = snapshot.column(data, c).reference; }
+            or (pass == 1) {
+                if (sel first.some) { wanted = text.same(lang, lang_of(data, first.some)); }
+            }
+            or (pass == 2) { wanted = true; }
+            if (wanted && !listed(data, output, count, lang)) {
+                output[count] = c;
+                count         = count + 1;
+            }
+            c = c + 1;
+        }
+        pass = pass + 1;
+    }
+    ret count;
+}
+
+# a run field the distinct values of which are listed
+pub val BY_TARGET: u8 = 0;
+pub val BY_LEVEL:  u8 = 1;
+pub val BY_MODE:   u8 = 2;
+
+pub fun run_field(data: *u8, r: usize, which: u8) view.View {
+    val item: *snapshot.Run = snapshot.run(data, r);
+    if (which == BY_TARGET) { ret s(data, item.target); }
+    if (which == BY_LEVEL)  { ret s(data, item.level); }
+    ret s(data, item.mode);
+}
+
+# the distinct values of a run field, each as the first run holding it
+pub fun distinct(data: *u8, which: u8, output: *usize, capacity: usize) usize {
+    val head:  *snapshot.Header = data::*snapshot.Header;
+    var count: usize            = 0;
+    var r:     usize            = 0;
+    for (r < head.runs::usize && count < capacity) {
+        val value: view.View = run_field(data, r, which);
+        var seen:  bool      = false;
+        var i:     usize     = 0;
+        for (i < count && !seen) {
+            if (text.same(run_field(data, output[i], which), value)) { seen = true; }
+            i = i + 1;
+        }
+        if (!seen) {
+            output[count] = r;
+            count         = count + 1;
+        }
+        r = r + 1;
+    }
+    ret count;
+}
+
+fun word_is(name: view.View, at: usize, length: usize, value: view.View) bool {
+    ret value.len != 0 && text.same(view.view(?name.data[at], length), value);
+}
+
+# a run's setup: its name less the words naming its host, level and mode
+pub fun setup(data: *u8, r: usize) view.View {
+    val item:  *snapshot.Run = snapshot.run(data, r);
+    val name:  view.View     = s(data, item.name);
+    var start: usize         = 0;
+    var end:   usize         = 0;
+    var i:     usize         = 0;
+    var found: bool          = false;
+    for (i < name.len) {
+        if (name.data[i]::u8 == ' ') {
+            i = i + 1;
+            cnt;
+        }
+        var j: usize = i;
+        for (j < name.len && name.data[j]::u8 != ' ') { j = j + 1; }
+        val length: usize = j - i;
+        val known:  bool  = word_is(name, i, length, s(data, item.host))
+            || word_is(name, i, length, s(data, item.level))
+            || word_is(name, i, length, s(data, item.mode));
+        if (!known) {
+            if (!found) { start = i; }
+            end   = j;
+            found = true;
+        }
+        i = j;
+    }
+    if (!found) { ret empty(); }
+    ret view.view(?name.data[start], end - start);
+}
+
+# the geomean of `col / base` in the same run over kernels in `tier` and optional `grp`
+pub fun pair_mean(data: *u8, col: usize, base: usize, tier: view.View, grp: opt[usize]) Mean {
+    val head:  *snapshot.Header = data::*snapshot.Header;
+    val owner: *snapshot.Run    = snapshot.run(data, snapshot.column(data, col).run::usize);
+    var sum:   f64              = 0.0;
+    var mean:  Mean             = Mean{value: 0.0, n: 0, total: 0};
+    var k:     usize            = 0;
+    for (k < head.kernels::usize) {
+        val item: *snapshot.Kernel = snapshot.kernel(data, k);
+        k = k + 1;
+        if (tier.len != 0 && !text.same(s(data, item.tier), tier)) { cnt; }
+        if ((sel grp.some) && item.group::usize != grp.some)       { cnt; }
+        if (!snapshot.in_run(data, owner, k - 1))                  { cnt; }
+        mean.total = mean.total + 1;
+        val x: f64 = snapshot.cell(data, col, k - 1);
+        val y: f64 = snapshot.cell(data, base, k - 1);
+        if (x > 0.0 && y > 0.0) {
+            if (col != base) { sum = sum + scalar.ln_f64(x / y); }
+            mean.n = mean.n + 1;
+        }
+    }
+    if (mean.n != 0) {
+        if (col == base) { mean.value = 1.0; }
+        or               { mean.value = scalar.exp_f64(sum / mean.n::f64); }
+    }
+    ret mean;
+}
+
+# representative column for `lang` inside run `r`: its reference column if it
+# owns one, else its fastest variant over `tier`
+pub fun lang_column_in_run(data: *u8, r: usize, lang: view.View, tier: view.View) opt[usize] {
+    val item: *snapshot.Run = snapshot.run(data, r);
+    val refc: usize         = item.reference::usize;
+    if (item.has_reference && text.same(lang_of(data, refc), lang)) {
+        ret opt[usize].some{refc};
+    }
+    var best:     opt[usize] = opt[usize].none{};
+    var has_best: bool       = false;
+    var best_val: f64        = 0.0;
+    var c:        usize      = item.first::usize;
+    for (c < (item.first + item.count)::usize) {
+        if (text.same(lang_of(data, c), lang)) {
+            val m: Mean = pair_mean(data, c, refc, tier, opt[usize].none{});
+            if (m.n != 0 && (!has_best || m.value < best_val)) {
+                best     = opt[usize].some{c};
+                has_best = true;
+                best_val = m.value;
+            }
+            or (!has_best) {
+                best     = opt[usize].some{c};
+                has_best = true;
+                best_val = 1000000000.0;
+            }
+        }
+        c = c + 1;
+    }
+    ret best;
+}
+
+# column in run `r` matching `<lang>:<variant>`, or the run's reference column
+pub fun find_base_column(data: *u8, r: usize, ref_ask: view.View) usize {
+    val item: *snapshot.Run = snapshot.run(data, r);
+    if (ref_ask.len != 0) {
+        var sep: usize = 0;
+        for (sep < ref_ask.len && ref_ask.data[sep]::u8 != ':') { sep = sep + 1; }
+        if (sep < ref_ask.len) {
+            val want_lang: view.View = view.view(ref_ask.data, sep);
+            val want_var:  view.View = view.view(?ref_ask.data[sep + 1], ref_ask.len - sep - 1);
+            var c:         usize     = item.first::usize;
+            for (c < (item.first + item.count)::usize) {
+                val col: *snapshot.Column = snapshot.column(data, c);
+                if (text.same(s(data, col.lang), want_lang) && text.same(s(data, col.variant), want_var)) {
+                    ret c;
+                }
+                c = c + 1;
+            }
+        }
+    }
+    ret item.reference::usize;
+}
+
+# all columns in run `r`, ordered with `base` first, subject second, then the rest
+pub fun run_columns_ordered(data: *u8, r: usize, base: usize, output: *usize, capacity: usize)
+    usize {
+    val item:  *snapshot.Run = snapshot.run(data, r);
+    val subj:  opt[usize]    = subject(data);
+    var count: usize         = 0;
+    if (count < capacity) {
+        output[count] = base;
+        count         = count + 1;
+    }
+    var pass: u8 = 0;
+    for (pass < 2) {
+        var c: usize = item.first::usize;
+        for (c < (item.first + item.count)::usize && count < capacity) {
+            if (c != base) {
+                val is_subj: bool = (sel subj.some) && text.same(lang_of(data, c), lang_of(data, subj.some));
+                if ((pass == 0 && is_subj) || (pass == 1 && !is_subj)) {
+                    output[count] = c;
+                    count         = count + 1;
+                }
+            }
+            c = c + 1;
+        }
+        pass = pass + 1;
+    }
+    ret count;
+}
+
+# all columns in run `r` sorted fastest-to-slowest by geomean over `tier`
+pub fun run_columns_by_speed(data: *u8, r: usize, base: usize, tier: view.View, output: *usize,
+    capacity: usize) usize {
+    val item:   *snapshot.Run = snapshot.run(data, r);
+    var values: [snapshot.MAX_COLUMNS]f64;
+    var valid:  [snapshot.MAX_COLUMNS]bool;
+    var count:  usize         = 0;
+    var c:      usize         = item.first::usize;
+    for (c < (item.first + item.count)::usize && count < capacity) {
+        val m: Mean = pair_mean(data, c, base, tier, opt[usize].none{});
+        output[count] = c;
+        values[count] = m.value;
+        valid[count]  = m.n != 0;
+        count         = count + 1;
+        c             = c + 1;
+    }
+    # insertion sort preserves original order on ties
+    var i: usize = 1;
+    for (i < count) {
+        val cur_col: usize = output[i];
+        val cur_val: f64   = values[i];
+        val cur_ok:  bool  = valid[i];
+        var j:       usize = i;
+        for (j > 0) {
+            val prev_ok:  bool = valid[j - 1];
+            val prev_val: f64  = values[j - 1];
+            val before:   bool = (cur_ok && !prev_ok) || (cur_ok && prev_ok && cur_val < prev_val);
+            if (!before) { brk; }
+            output[j] = output[j - 1];
+            values[j] = values[j - 1];
+            valid[j]  = valid[j - 1];
+            j         = j - 1;
+        }
+        output[j] = cur_col;
+        values[j] = cur_val;
+        valid[j]  = cur_ok;
+        i         = i + 1;
+    }
+    ret count;
+}
+
+# the value of a run field `name` when any run holds it, else the first run's
+pub fun preferred(data: *u8, which: u8, name: str) view.View {
+    val head: *snapshot.Header = data::*snapshot.Header;
+    var r:    usize            = 0;
+    for (r < head.runs::usize) {
+        if (snapshot.same_text(run_field(data, r, which), name)) { ret run_field(data, r, which); }
+        r = r + 1;
+    }
+    if (head.runs == 0) { ret empty(); }
+    ret run_field(data, 0, which);
+}
+
+pub fun default_level(data: *u8) view.View {
+    ret preferred(data, BY_LEVEL, "baseline");
+}
+
+pub fun default_mode(data: *u8) view.View {
+    ret preferred(data, BY_MODE, "default");
+}

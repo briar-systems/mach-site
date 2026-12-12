@@ -4,8 +4,8 @@
 # everything the application owns lives in one Site record, which the executable
 # owns for the life of the process. hedge serves every static file itself, so
 # only the routes below ever enter laurel: the ecosystem page and its json, the
-# webhook that refreshes it, llms.txt and llms-full.txt, the performance page
-# and its json, and the health check that reports how current the catalog, the
+# webhook that refreshes it, llms.txt and llms-full.txt, the performance page,
+# and the health check that reports how current the catalog, the
 # llms files and the performance results are.
 
 use graft.host;
@@ -48,7 +48,7 @@ use std.types.view;
 val MAX_ACTIVE_REQUESTS: usize = 256;
 # the provider set holds one entry, the one graft supplies
 val PROVIDER_COUNT: usize = 1;
-val ROUTE_COUNT:    usize = 19;
+val ROUTE_COUNT:    usize = 17;
 val SEGMENT_COUNT:  usize = 48;
 # the catalog, the llms files and the performance results
 val SERVICE_COUNT: usize = 3;
@@ -342,14 +342,10 @@ pub fun assemble(site: *Site, setup: *host.Setup, facility: *hedge_task.Tasks) b
         handlers.performance_moved, nil, ctx);
     site.routes[14] = route(method.GET, "/performance/", "performance.page",
         handlers.performance_page, nil, ctx);
-    site.routes[15] = route(method.GET, "/performance.json", "performance.json",
-        handlers.performance_json, nil, ctx);
-    site.routes[16] = route(method.HEAD, "/performance", "performance.moved.head",
+    site.routes[15] = route(method.HEAD, "/performance", "performance.moved.head",
         handlers.performance_moved, nil, ctx);
-    site.routes[17] = route(method.HEAD, "/performance/", "performance.page.head",
+    site.routes[16] = route(method.HEAD, "/performance/", "performance.page.head",
         handlers.performance_page, nil, ctx);
-    site.routes[18] = route(method.HEAD, "/performance.json", "performance.json.head",
-        handlers.performance_json, nil, ctx);
     val compiled: router.Compile = router.compile(?site.matcher, ?site.routes[0], ROUTE_COUNT,
         router.Storage{specifications: ?site.specifications[0],
         specification_cap:  ROUTE_COUNT, compiled_routes: ?site.compiled[0],

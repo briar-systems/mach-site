@@ -256,7 +256,8 @@ pub fun ecosystem(ctx: ptr, request_context: *context.Context, slot: *ptr) handl
     ret respond(request_context, 200, "text/html", text.written(?b));
 }
 
-# GET /performance/: mach-bench's latest results, filtered as the query asks
+# GET /performance/: mach-bench's latest results, at the run, tier, level, mode
+# and baseline the query asks for
 pub fun performance_page(ctx: ptr, request_context: *context.Context, slot: *ptr)
     handler.Result {
     @slot = nil;
@@ -274,14 +275,15 @@ pub fun performance_page(ctx: ptr, request_context: *context.Context, slot: *ptr
     var values: form.Form = decoded.form;
 
     var shown: performance.Page;
-    shown.ask       = performance.default_ask();
-    shown.ask.host  = field_value(?values, "host");
-    shown.ask.lang  = field_value(?values, "lang");
-    shown.ask.tier  = field_value(?values, "tier");
-    shown.ask.group = field_value(?values, "group");
-    shown.ask.run   = field_value(?values, "run");
-    shown.data      = nil;
-    shown.len       = 0;
+    shown.ask        = performance.default_ask();
+    shown.ask.run    = field_value(?values, "run");
+    shown.ask.target = field_value(?values, "target");
+    shown.ask.tier   = field_value(?values, "tier");
+    shown.ask.level  = field_value(?values, "level");
+    shown.ask.mode   = field_value(?values, "mode");
+    shown.ask.ref    = field_value(?values, "ref");
+    shown.data       = nil;
+    shown.len        = 0;
     var lease:  hedge_task.Lease;
     val leased: bool = bench_refresh.read(state.bench, ?lease);
     if (leased) {
@@ -299,33 +301,6 @@ pub fun performance_page(ctx: ptr, request_context: *context.Context, slot: *ptr
         ret handler.fail(internal("the caching could not be set"));
     }
     ret respond(request_context, 200, "text/html", text.written(?b));
-}
-
-# GET /performance.json: the headline the nav badge shows, and its release
-pub fun performance_json(ctx: ptr, request_context: *context.Context, slot: *ptr)
-    handler.Result {
-    @slot = nil;
-    val state: *State = ctx::*State;
-    if (state == nil) { ret handler.fail(internal("handler state is missing")); }
-    var lease: hedge_task.Lease;
-    if (!bench_refresh.read(state.bench, ?lease)) {
-        if (!add(request_context, "cache-control", text.text("no-store")) ||
-            !add(request_context, "retry-after", text.text("60"))) {
-            ret handler.fail(internal("the caching could not be set"));
-        }
-        ret respond(request_context, 503, "application/json",
-            text.text("{\"error\":\"the results are unavailable\"}\n"));
-    }
-    var b: text.Buf = text.measure();
-    performance.put_json(?b, lease.data, lease.len);
-    val made: bool = arena_text(request_context, ?b);
-    if (made) { performance.put_json(?b, lease.data, lease.len); }
-    bench_refresh.release(state.bench, ?lease);
-    if (!made || !text.fits(?b)) { ret handler.fail(internal("storage was refused")); }
-    if (!add(request_context, "cache-control", text.text("public, max-age=300"))) {
-        ret handler.fail(internal("the caching could not be set"));
-    }
-    ret respond(request_context, 200, "application/json", text.written(?b));
 }
 
 fun stale(head: *snapshot.Header, now: i64) bool {

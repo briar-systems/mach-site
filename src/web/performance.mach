@@ -1,15 +1,18 @@
 # the performance page, rendered on the server from the bench snapshot
 #
-# host, language, tier, group and run come from the query string, so every view
-# is a plain link and the html holds every chart it shows. the charts are drawn
-# here: each ratio is a bar on a log axis centred on 1x, from 0.25x to 4x, and
-# a ratio past either end is clipped there and marked so.
+# every run times all of its languages and variants together on one machine in
+# interleaved passes. the page presents all runs side by side normalized to
+# each run's reference (1.00x, lower is faster), followed by a full inspection
+# of the selected run: sorted tier summaries, toolchains, and a unified
+# benchmark table showing exact wall-clock times, ratios and proportional bars
+# for every column.
 #
-# a series is one language's variant compared with C, and a facet one group of
-# a tier, or the whole tier. a language with several variants in the results
-# names each, so a member added to mach-bench needs nothing here.
+# run, tier, level, mode and ref come from the query string, so every view is a
+# plain link that works without javascript. the snapshot is also embedded as
+# json so perf.js can switch views immediately without reloading.
 
 use math.scalar;
+use site.bench.compare;
 use site.bench.snapshot;
 use site.text;
 use std.types.bool.bool;
@@ -24,200 +27,332 @@ use std.types.view;
 #[embed("performance.html")]
 val TEMPLATE: [_]u8;
 
-# the tier the page leads with, and the badge reads
-pub val HEADLINE_TIER: str = "workload";
+# the ratio a benchmark table's bars end at, past which a bar is marked clipped
+val DETAIL_SCALE_MAX: f64 = 3.0;
 
-val MAX_SERIES: usize = 16;
-# where the axis ends, as powers of two either side of 1x
-val AXIS_OCTAVES: f64 = 2.0;
-# the chart's coordinate width, its centre being 1x
-val AXIS_WIDTH: f64 = 200.0;
-
-# what the query string asks for. an empty field is all
+# what the query string asks for. an empty field uses its default
 pub rec Ask {
-    host:  view.View;
-    lang:  view.View;
-    tier:  view.View;
-    group: view.View;
-    run:   view.View;
+    run:    view.View;
+    target: view.View;
+    tier:   view.View;
+    level:  view.View;
+    mode:   view.View;
+    ref:    view.View;
 }
 
 pub fun default_ask() Ask {
-    ret Ask{host: view.view(nil, 0), lang: view.view(nil, 0), tier: view.view(nil, 0),
-        group: view.view(nil, 0), run: view.view(nil, 0)};
+    ret Ask{run: view.view(nil, 0), target: view.view(nil, 0), tier: view.view(nil, 0),
+        level: view.view(nil, 0), mode: view.view(nil, 0), ref: view.view(nil, 0)};
 }
 
 # everything one rendering needs
 pub rec Page {
-    # the snapshot, or nil when there is none to show
-    data: *u8;
-    len:  usize;
-    ask:  Ask;
-    # one column standing for each series, and how many there are
-    series:       [MAX_SERIES]usize;
-    series_count: usize;
-}
-
-# the page's headline: one language's geomean over the headline tier, taken
-# across every run as the geomean of each run's own
-pub rec Headline {
-    value: f64;
-    runs:  usize;
-    # a column of the language and one of the reference, to name both
-    column:    usize;
-    reference: usize;
+    data:          *u8;
+    len:           usize;
+    ask:           Ask;
+    has_subject:   bool;
+    subject:       usize;
+    langs:         [snapshot.MAX_COLUMNS]usize;
+    lang_count:    usize;
+    tiers:         [snapshot.MAX_GROUPS]usize;
+    tier_count:    usize;
+    levels:        [snapshot.MAX_RUNS]usize;
+    level_count:   usize;
+    modes:         [snapshot.MAX_RUNS]usize;
+    mode_count:    usize;
+    targets:       [snapshot.MAX_RUNS]usize;
+    target_count:  usize;
+    default_tier:  view.View;
+    default_level: view.View;
+    default_mode:  view.View;
+    active_tier:   view.View;
+    active_level:  view.View;
+    active_mode:   view.View;
+    selected_run:  usize;
+    selected_base: usize;
+    ready:         bool;
 }
 
 fun s(data: *u8, value: snapshot.Ref) view.View {
     ret snapshot.string(data, value);
 }
 
+fun trim(v: view.View) view.View {
+    var start: usize = 0;
+    var end:   usize = v.len;
+    for (start < end && (v.data[start]::u8 == ' ' || v.data[start]::u8 == '\t')) {
+        start = start + 1;
+    }
+    for (end > start && (v.data[end - 1]::u8 == ' ' || v.data[end - 1]::u8 == '\t')) {
+        end = end - 1;
+    }
+    if (start == end) { ret view.view(nil, 0); }
+    ret view.view(?v.data[start], end - start);
+}
+
 fun head_of(page: *Page) *snapshot.Header {
     ret snapshot.header(page.data, page.len);
 }
 
-# the language the headline is for: the first subject, or else the first
-# column that is not a baseline
-fun subject(data: *u8) opt[usize] {
-    val head:  *snapshot.Header = data::*snapshot.Header;
-    var other: opt[usize]       = opt[usize].none{};
-    var c:     usize            = 0;
-    for (c < head.columns::usize) {
-        val col: *snapshot.Column = snapshot.column(data, c);
-        if (snapshot.same_text(s(data, col.role), "subject")) { ret opt[usize].some{c}; }
-        if (!col.baseline && (sel other.none))                { other = opt[usize].some{c}; }
-        c = c + 1;
+fun tier_view(page: *Page, i: usize) view.View {
+    ret s(page.data, snapshot.kernel(page.data, page.tiers[i]).tier);
+}
+
+fun lang_view(page: *Page, i: usize) view.View {
+    ret s(page.data, snapshot.column(page.data, page.langs[i]).lang);
+}
+
+fun lang_title(page: *Page, i: usize) view.View {
+    ret s(page.data, snapshot.column(page.data, page.langs[i]).title);
+}
+
+fun is_subject_col(page: *Page, col: usize) bool {
+    if (!page.has_subject) { ret false; }
+    ret text.same(s(page.data, snapshot.column(page.data, col).lang),
+        s(page.data, snapshot.column(page.data, page.subject).lang));
+}
+
+fun run_matches_filter(page: *Page, r: usize) bool {
+    val item: *snapshot.Run = snapshot.run(page.data, r);
+    if (page.active_level.len != 0 && !text.same(page.active_level, text.text("all"))
+        && !text.same(s(page.data, item.level), page.active_level)) {
+        ret false;
     }
-    ret other;
+    if (page.active_mode.len != 0 && !text.same(s(page.data, item.mode), page.active_mode)) {
+        ret false;
+    }
+    ret true;
 }
 
-fun same_series(data: *u8, a: usize, b: usize) bool {
-    val x: *snapshot.Column = snapshot.column(data, a);
-    val y: *snapshot.Column = snapshot.column(data, b);
-    ret text.same(s(data, x.lang), s(data, y.lang)) && text.same(s(data, x.variant), s(data, y.variant));
-}
-
-# the column of a run that a series stands for in it
-fun column_in(data: *u8, r: usize, series: usize) opt[usize] {
-    val item: *snapshot.Run = snapshot.run(data, r);
-    var c:    usize         = item.first::usize;
-    for (c < (item.first + item.count)::usize) {
-        if (same_series(data, c, series)) { ret opt[usize].some{c}; }
-        c = c + 1;
+fun find_run_by_name(data: *u8, name: view.View) opt[usize] {
+    if (name.len == 0) { ret opt[usize].none{}; }
+    val head: *snapshot.Header = data::*snapshot.Header;
+    var r:    usize            = 0;
+    for (r < head.runs::usize) {
+        if (text.same(s(data, snapshot.run(data, r).name), name)) {
+            ret opt[usize].some{r};
+        }
+        r = r + 1;
     }
     ret opt[usize].none{};
 }
 
-pub fun headline(data: *u8) opt[Headline] {
-    val head:  *snapshot.Header = data::*snapshot.Header;
-    val first: opt[usize]       = subject(data);
-    if (sel first.none) { ret opt[Headline].none{}; }
-    var line: Headline = Headline{value: 0.0, runs: 0, column: first.some,
-        reference: snapshot.run(data, snapshot.column(data, first.some).run::usize).reference::usize};
-    var sum: f64   = 0.0;
-    var r:   usize = 0;
-    for (r < head.runs::usize) {
-        val found: opt[usize] = column_in(data, r, first.some);
-        r = r + 1;
-        if (sel found.none) { cnt; }
-        val mean: snapshot.Mean = snapshot.geomean(data, found.some, text.text(HEADLINE_TIER),
-            opt[usize].none{});
-        if (mean.n == 0) { cnt; }
-        sum       = sum + scalar.ln_f64(mean.value);
-        line.runs = line.runs + 1;
-    }
-    if (line.runs == 0) { ret opt[Headline].none{}; }
-    line.value = scalar.exp_f64(sum / line.runs::f64);
-    ret opt[Headline].some{line};
-}
+pub fun select(page: *Page) {
+    page.ready         = false;
+    page.has_subject   = false;
+    page.subject       = 0;
+    page.lang_count    = 0;
+    page.tier_count    = 0;
+    page.level_count   = 0;
+    page.mode_count    = 0;
+    page.target_count  = 0;
+    page.selected_run  = 0;
+    page.selected_base = 0;
+    val head: *snapshot.Header = head_of(page);
+    if (head == nil || head.runs == 0 || head.columns == 0 || head.kernels == 0) { ret; }
 
-# whether any other series shares a series' language, so its variant must be named
-fun variant_named(page: *Page, series: usize) bool {
-    val data: *u8   = page.data;
-    var i:    usize = 0;
-    for (i < page.series_count) {
-        if (page.series[i] != series && text.same(s(data, snapshot.column(data, page.series[i]).lang),
-            s(data, snapshot.column(data, series).lang))) { ret true; }
+    val subj: opt[usize] = compare.subject(page.data);
+    if (sel subj.some) {
+        page.has_subject = true;
+        page.subject     = subj.some;
+    }
+    page.lang_count   = compare.all_languages(page.data, ?page.langs[0], snapshot.MAX_COLUMNS);
+    page.tier_count   = compare.tiers(page.data, ?page.tiers[0], snapshot.MAX_GROUPS);
+    page.level_count  = compare.distinct(page.data, compare.BY_LEVEL, ?page.levels[0], snapshot.MAX_RUNS);
+    page.mode_count   = compare.distinct(page.data, compare.BY_MODE, ?page.modes[0], snapshot.MAX_RUNS);
+    page.target_count = compare.distinct(page.data, compare.BY_TARGET, ?page.targets[0], snapshot.MAX_RUNS);
+    if (page.lang_count == 0 || page.tier_count == 0) { ret; }
+
+    page.default_tier  = tier_view(page, 0);
+    page.default_level = compare.default_level(page.data);
+    page.default_mode  = compare.default_mode(page.data);
+
+    page.active_tier = page.default_tier;
+    var i: usize = 0;
+    for (i < page.tier_count) {
+        if (text.same(tier_view(page, i), page.ask.tier)) { page.active_tier = tier_view(page, i); }
         i = i + 1;
     }
-    ret false;
-}
 
-fun put_series_name(b: *text.Buf, page: *Page, series: usize) {
-    val col: *snapshot.Column = snapshot.column(page.data, series);
-    text.put_html(b, s(page.data, col.title));
-    if (variant_named(page, series)) {
-        text.put_byte(b, ' ');
-        text.put_html(b, s(page.data, col.label));
+    page.active_level = page.default_level;
+    if (text.same(page.ask.level, text.text("all"))) {
+        page.active_level = text.text("all");
     }
-}
-
-fun lang_shown(page: *Page, col: usize) bool {
-    ret page.ask.lang.len == 0
-        || text.same(s(page.data, snapshot.column(page.data, col).lang), page.ask.lang);
-}
-
-fun host_shown(page: *Page, r: usize) bool {
-    ret page.ask.host.len == 0
-        || text.same(s(page.data, snapshot.run(page.data, r).host), page.ask.host);
-}
-
-fun tier_shown(page: *Page, tier: view.View) bool {
-    ret page.ask.tier.len == 0 || text.same(tier, page.ask.tier);
-}
-
-fun kernel_shown(page: *Page, k: usize) bool {
-    val item: *snapshot.Kernel = snapshot.kernel(page.data, k);
-    if (!tier_shown(page, s(page.data, item.tier))) { ret false; }
-    ret page.ask.group.len == 0
-        || text.same(s(page.data, snapshot.group(page.data, item.group::usize).name), page.ask.group);
-}
-
-# the series the page shows, into `page.series`
-pub fun select(page: *Page) {
-    page.series_count = 0;
-    val head: *snapshot.Header = head_of(page);
-    if (head == nil) { ret; }
-    var c: usize = 0;
-    for (c < head.columns::usize && page.series_count < MAX_SERIES) {
-        val col:  *snapshot.Column = snapshot.column(page.data, c);
-        var seen: bool             = col.baseline || !lang_shown(page, c);
-        var i:    usize            = 0;
-        for (i < page.series_count && !seen) {
-            if (same_series(page.data, page.series[i], c)) { seen = true; }
+    or {
+        i = 0;
+        for (i < page.level_count) {
+            val lv: view.View = compare.run_field(page.data, page.levels[i], compare.BY_LEVEL);
+            if (text.same(lv, page.ask.level)) { page.active_level = lv; }
             i = i + 1;
         }
-        if (!seen) {
-            page.series[page.series_count] = c;
-            page.series_count              = page.series_count + 1;
+    }
+
+    page.active_mode = page.default_mode;
+    i                = 0;
+    for (i < page.mode_count) {
+        val mv: view.View = compare.run_field(page.data, page.modes[i], compare.BY_MODE);
+        if (text.same(mv, page.ask.mode)) { page.active_mode = mv; }
+        i = i + 1;
+    }
+
+    # the selected run: the asked run, else the asked target, else linux x86-64, else the first shown
+    val named: opt[usize] = find_run_by_name(page.data, page.ask.run);
+    if (sel named.some) {
+        page.selected_run = named.some;
+        # if no level was explicitly asked for, keep the selected run visible in the overview
+        if (page.ask.level.len == 0 && !run_matches_filter(page, page.selected_run)) {
+            page.active_level = s(page.data, snapshot.run(page.data, page.selected_run).level);
         }
-        c = c + 1;
+    }
+    or {
+        var found: bool  = false;
+        var r:     usize = 0;
+        if (page.ask.target.len != 0) {
+            for (r < head.runs::usize && !found) {
+                if (run_matches_filter(page, r)
+                    && text.same(s(page.data, snapshot.run(page.data, r).target), page.ask.target)) {
+                    page.selected_run = r;
+                    found             = true;
+                }
+                r = r + 1;
+            }
+            r = 0;
+            for (r < head.runs::usize && !found) {
+                if (text.same(s(page.data, snapshot.run(page.data, r).target), page.ask.target)) {
+                    page.selected_run = r;
+                    found             = true;
+                }
+                r = r + 1;
+            }
+        }
+        r = 0;
+        for (r < head.runs::usize && !found) {
+            if (run_matches_filter(page, r)
+                && text.same(s(page.data, snapshot.run(page.data, r).target), text.text("linux-x86_64"))) {
+                page.selected_run = r;
+                found             = true;
+            }
+            r = r + 1;
+        }
+        r = 0;
+        for (r < head.runs::usize && !found) {
+            if (run_matches_filter(page, r)) {
+                page.selected_run = r;
+                found             = true;
+            }
+            r = r + 1;
+        }
+    }
+
+    page.selected_base = compare.find_base_column(page.data, page.selected_run, page.ask.ref);
+    page.ready         = true;
+}
+
+fun put_target(b: *text.Buf, target: view.View) {
+    var split: usize = 0;
+    for (split < target.len && target.data[split]::u8 != '-') { split = split + 1; }
+    if (split == target.len) {
+        text.put_html(b, target);
+        ret;
+    }
+    val sys:  view.View = view.view(target.data, split);
+    val arch: view.View = view.view(?target.data[split + 1], target.len - split - 1);
+    if (text.same(sys, text.text("linux")))   { text.put_str(b, "Linux"); }
+    or (text.same(sys, text.text("darwin")))  { text.put_str(b, "macOS"); }
+    or (text.same(sys, text.text("windows"))) { text.put_str(b, "Windows"); }
+    or (text.same(sys, text.text("freebsd"))) { text.put_str(b, "FreeBSD"); }
+    or                                        { text.put_html(b, sys); }
+    text.put_byte(b, ' ');
+    if (text.same(arch, text.text("x86_64")))  { text.put_str(b, "x86-64"); }
+    or (text.same(arch, text.text("aarch64"))) { text.put_str(b, "Arm64"); }
+    or (text.same(arch, text.text("riscv64"))) { text.put_str(b, "RISC-V 64"); }
+    or                                         { text.put_html(b, arch); }
+}
+
+fun put_tier_title(b: *text.Buf, tier: view.View) {
+    if (text.same(tier, text.text("workload"))) { text.put_str(b, "Programs"); }
+    or (text.same(tier, text.text("codegen")))  { text.put_str(b, "Code generation"); }
+    or                                          { text.put_html(b, tier); }
+}
+
+fun tier_prose(tier: view.View) str {
+    if (text.same(tier, text.text("workload"))) {
+        ret "Full workloads such as parsing, regex matching, compression and simulation, written idiomatically in each language and built at release settings.";
+    }
+    if (text.same(tier, text.text("codegen"))) {
+        ret "Identical low-level kernels in every language with matching algorithms and memory layouts, isolating compiler code generation from libraries and idioms.";
+    }
+    ret "";
+}
+
+fun tier_short(tier: view.View) str {
+    if (text.same(tier, text.text("workload"))) {
+        ret "Idiomatic whole-program workloads built at release settings.";
+    }
+    if (text.same(tier, text.text("codegen"))) {
+        ret "Identical kernels in every language to isolate compiler codegen.";
+    }
+    ret "";
+}
+
+fun put_ratio(b: *text.Buf, ratio: f64) {
+    text.put_fixed(b, ratio, 2);
+    text.put_byte(b, 'x');
+}
+
+fun put_col_key(b: *text.Buf, data: *u8, col: usize) {
+    val c: *snapshot.Column = snapshot.column(data, col);
+    text.put_html(b, s(data, c.lang));
+    text.put_byte(b, ':');
+    text.put_html(b, s(data, c.variant));
+}
+
+fun put_col_short_label(b: *text.Buf, data: *u8, col: usize) {
+    val c:   *snapshot.Column = snapshot.column(data, col);
+    val lbl: view.View        = s(data, c.label);
+    if (lbl.len != 0 && text.compare_folded(lbl, s(data, c.title)) != 0) {
+        text.put_html(b, lbl);
+    }
+    or {
+        text.put_html(b, s(data, c.variant));
     }
 }
 
-# the query string for a view, leaving out what is at its default
-fun put_link(b: *text.Buf, ask: Ask) {
+fun put_toolchain(b: *text.Buf, data: *u8, col: usize) {
+    val item: *snapshot.Column = snapshot.column(data, col);
+    text.put_html(b, trim(s(data, item.toolchain)));
+    if (item.components.len != 0) {
+        text.put_str(b, ", ");
+        text.put_html(b, s(data, item.components));
+    }
+}
+
+fun put_link(b: *text.Buf, page: *Page, run_name: view.View, tier: view.View, level: view.View,
+    mode: view.View, ref_col: view.View) {
     text.put_str(b, "/performance/");
     var first: bool = true;
     var i:     u8   = 0;
     for (i < 5) {
-        var name:  str       = "host";
-        var value: view.View = ask.host;
+        var name:  str       = "run";
+        var value: view.View = run_name;
         if (i == 1) {
-            name  = "lang";
-            value = ask.lang;
+            name  = "tier";
+            value = tier;
+            if (text.same(value, page.default_tier)) { value = view.view(nil, 0); }
         }
         or (i == 2) {
-            name  = "tier";
-            value = ask.tier;
+            name  = "level";
+            value = level;
+            if (text.same(value, page.default_level)) { value = view.view(nil, 0); }
         }
         or (i == 3) {
-            name  = "group";
-            value = ask.group;
+            name  = "mode";
+            value = mode;
+            if (text.same(value, page.default_mode)) { value = view.view(nil, 0); }
         }
         or (i == 4) {
-            name  = "run";
-            value = ask.run;
+            name  = "ref";
+            value = ref_col;
         }
         i = i + 1;
         if (value.len == 0) { cnt; }
@@ -230,668 +365,890 @@ fun put_link(b: *text.Buf, ask: Ask) {
     }
 }
 
-fun put_ratio(b: *text.Buf, value: f64) {
-    text.put_fixed(b, value, 2);
-    text.put_byte(b, 'x');
+fun nice_axis_max(m: f64) f64 {
+    if (m <= 1.35) { ret 1.5; }
+    if (m <= 1.85) { ret 2.0; }
+    if (m <= 2.35) { ret 2.5; }
+    if (m <= 2.85) { ret 3.0; }
+    if (m <= 3.85) { ret 4.0; }
+    val whole: u64 = m::u64;
+    if (whole::f64 < m) { ret (whole + 1)::f64; }
+    ret whole::f64;
 }
 
-fun put_mean(b: *text.Buf, mean: snapshot.Mean) {
-    if (mean.n == 0) {
-        text.put_byte(b, '-');
-        ret;
-    }
-    put_ratio(b, mean.value);
-    if (mean.n < mean.total) {
-        text.put_str(b, " (");
-        text.put_u64(b, mean.n::u64);
-        text.put_str(b, " of ");
-        text.put_u64(b, mean.total::u64);
-        text.put_byte(b, ')');
-    }
-}
-
-# where a ratio sits on the axis, clamped to its ends
-fun position(value: f64) f64 {
-    var at: f64 = AXIS_WIDTH / 2.0 + scalar.log2_f64(value) * AXIS_WIDTH / (2.0 * AXIS_OCTAVES);
-    if (at < 0.0)        { at = 0.0; }
-    if (at > AXIS_WIDTH) { at = AXIS_WIDTH; }
-    ret at;
-}
-
-fun put_coordinate(b: *text.Buf, value: f64) {
-    text.put_fixed(b, value, 2);
-}
-
-fun put_axis_lines(b: *text.Buf) {
-    text.put_str(b, "<line class=\"perf-grid\" x1=\"50\" x2=\"50\" y1=\"0\" y2=\"10\" vector-effect=\"non-scaling-stroke\" /><line class=\"perf-grid\" x1=\"150\" x2=\"150\" y1=\"0\" y2=\"10\" vector-effect=\"non-scaling-stroke\" /><line class=\"perf-parity\" x1=\"100\" x2=\"100\" y1=\"0\" y2=\"10\" vector-effect=\"non-scaling-stroke\" />");
-}
-
-# one ratio as a bar from 1x, in an svg that stretches across its track
-fun put_bar(b: *text.Buf, value: f64, series: usize) {
-    text.put_str(b, "<svg class=\"perf-track\" viewBox=\"0 0 200 10\" preserveAspectRatio=\"none\" aria-hidden=\"true\">");
-    put_axis_lines(b);
-    var from: f64 = AXIS_WIDTH / 2.0;
-    var to:   f64 = position(value);
-    if (to < from) {
-        val swap: f64 = from;
-        from = to;
-        to   = swap;
-    }
-    if (to - from < 0.6) { to = from + 0.6; }
-    text.put_str(b, "<rect class=\"perf-bar perf-s");
-    text.put_u64(b, (series % 4)::u64);
-    if (value < 1.0) { text.put_str(b, " is-faster"); }
-    text.put_str(b, "\" x=\"");
-    put_coordinate(b, from);
-    text.put_str(b, "\" y=\"2\" width=\"");
-    put_coordinate(b, to - from);
-    text.put_str(b, "\" height=\"6\" />");
-    val octaves: f64 = scalar.log2_f64(value);
-    if (octaves > AXIS_OCTAVES) {
-        text.put_str(b, "<polygon class=\"perf-clip\" points=\"196,0 200,5 196,10\" />");
-    }
-    if (octaves < 0.0 - AXIS_OCTAVES) {
-        text.put_str(b, "<polygon class=\"perf-clip\" points=\"4,0 0,5 4,10\" />");
-    }
-    text.put_str(b, "</svg>");
-}
-
-fun put_axis(b: *text.Buf) {
-    text.put_str(b, "<div class=\"perf-row perf-axis\" aria-hidden=\"true\"><span></span><span class=\"perf-ticks\"><span>0.25x</span><span>0.5x</span><span>1x</span><span>2x</span><span>4x</span></span><span></span></div>");
-}
-
-# the part of a run's name after its host, as "gcc baseline"
-fun run_label(data: *u8, item: *snapshot.Run) view.View {
-    val name: view.View = s(data, item.name);
-    val host: view.View = s(data, item.host);
-    if (host.len != 0 && name.len > host.len + 1
-        && text.same(view.view(name.data, host.len), host) && name.data[host.len]::u8 == ' ') {
-        ret view.view(?name.data[host.len + 1], name.len - host.len - 1);
-    }
-    ret name;
-}
-
-# the groups of a tier the page shows, in their order
-fun facets(page: *Page, tier: view.View, output: *usize) usize {
-    val head:  *snapshot.Header = head_of(page);
+fun tier_kernel_count(data: *u8, tier: view.View) usize {
+    val head:  *snapshot.Header = data::*snapshot.Header;
     var count: usize            = 0;
-    var g:     usize            = 0;
-    for (g < head.groups::usize) {
-        val item: *snapshot.Group = snapshot.group(page.data, g);
-        if (text.same(s(page.data, item.tier), tier) && (page.ask.group.len == 0
-            || text.same(s(page.data, item.name), page.ask.group))) {
-            output[count] = g;
-            count         = count + 1;
-        }
-        g = g + 1;
+    var k:     usize            = 0;
+    for (k < head.kernels::usize) {
+        if (text.same(s(data, snapshot.kernel(data, k).tier), tier)) { count = count + 1; }
+        k = k + 1;
     }
     ret count;
 }
 
-# one entry of a chart's legend or rows: a series and a facet, where a facet
-# past the groups stands for the whole tier
-fun put_line_name(b: *text.Buf, page: *Page, series: usize, group: opt[usize], tier: view.View) {
-    put_series_name(b, page, series);
-    text.put_byte(b, ' ');
-    if (sel group.some) { text.put_html(b, s(page.data, snapshot.group(page.data, group.some).name)); }
-    or                  { text.put_html(b, tier); }
-}
-
-# a tier's chart: for each host, each of its runs, a bar per series and facet
-fun put_chart(b: *text.Buf, page: *Page, tier: view.View) {
-    val data:   *u8              = page.data;
-    val head:   *snapshot.Header = head_of(page);
-    var groups: [snapshot.MAX_GROUPS]usize;
-    val count:  usize            = facets(page, tier, ?groups[0]);
-    # a tier of one group has no separate total
-    var lines: usize = count;
-    if (count != 1)                            { lines = count + 1; }
-    if (count == 0 && page.ask.group.len != 0) { ret; }
-    val entries: usize = page.series_count * lines;
-    if (entries > 1) {
-        text.put_str(b, "<ul class=\"perf-legend\">");
-        var e: usize = 0;
-        for (e < entries) {
-            text.put_str(b, "<li><svg class=\"perf-swatch\" viewBox=\"0 0 10 10\" aria-hidden=\"true\"><rect class=\"perf-bar perf-s");
-            text.put_u64(b, (e % 4)::u64);
-            text.put_str(b, "\" width=\"10\" height=\"10\" /></svg>");
-            put_line_name(b, page, page.series[e / lines], facet(?groups[0], count, e % lines), tier);
-            text.put_str(b, "</li>");
-            e = e + 1;
-        }
-        text.put_str(b, "</ul>");
-    }
-    text.put_str(b, "<div class=\"panel perf-chart\">");
-    put_axis(b);
-    var h: usize = 0;
-    for (h < head.runs::usize) {
-        if (!host_shown(page, h) || !first_of_host(data, h)) {
-            h = h + 1;
-            cnt;
-        }
-        val host: *snapshot.Run = snapshot.run(data, h);
-        text.put_str(b, "<div class=\"perf-host\"><span>");
-        text.put_html(b, s(data, host.host));
-        text.put_str(b, "</span><span class=\"perf-cpu\">");
-        text.put_html(b, s(data, host.cpu));
-        text.put_str(b, "</span></div>");
-        var r: usize = h;
-        for (r < head.runs::usize) {
-            val item: *snapshot.Run = snapshot.run(data, r);
-            if (text.same(s(data, item.host), s(data, host.host))) { put_run_rows(b, page, r, tier, ?groups[0], count, lines); }
-            r = r + 1;
-        }
-        h = h + 1;
-    }
-    put_axis(b);
-    text.put_str(b, "</div>");
-}
-
-fun facet(groups: *usize, count: usize, line: usize) opt[usize] {
-    if (line < count) { ret opt[usize].some{groups[line]}; }
-    ret opt[usize].none{};
-}
-
-# whether a run is the first of its host
-fun first_of_host(data: *u8, r: usize) bool {
-    val host: view.View = s(data, snapshot.run(data, r).host);
-    var i:    usize     = 0;
-    for (i < r) {
-        if (text.same(s(data, snapshot.run(data, i).host), host)) { ret false; }
-        i = i + 1;
-    }
-    ret true;
-}
-
-fun put_run_rows(b: *text.Buf, page: *Page, r: usize, tier: view.View, groups: *usize,
-    count: usize, lines: usize) {
-    val data:    *u8           = page.data;
-    val item:    *snapshot.Run = snapshot.run(data, r);
-    val entries: usize         = page.series_count * lines;
-    var ask:     Ask           = page.ask;
-    ask.run = s(data, item.name);
-    if (entries > 1) {
-        text.put_str(b, "<a class=\"perf-run-name\" href=\"");
-        put_link(b, ask);
-        text.put_str(b, "#kernels\">");
-        text.put_html(b, run_label(data, item));
-        text.put_str(b, "</a>");
-    }
-    var e: usize = 0;
-    for (e < entries) {
-        val series: usize      = page.series[e / lines];
-        val group:  opt[usize] = facet(groups, count, e % lines);
-        val col:    opt[usize] = column_in(data, r, series);
-        e = e + 1;
-        if (sel col.none) { cnt; }
-        val mean: snapshot.Mean = snapshot.geomean(data, col.some, tier, group);
-        if (mean.total == 0) { cnt; }
-        text.put_str(b, "<div class=\"perf-row\" title=\"");
-        text.put_html(b, s(data, item.name));
-        text.put_str(b, ": ");
-        put_line_name(b, page, series, group, tier);
-        text.put_str(b, " ");
-        put_mean(b, mean);
-        text.put_str(b, "\">");
-        if (entries > 1) {
-            text.put_str(b, "<span class=\"perf-label perf-line\">");
-            put_line_name(b, page, series, group, tier);
-            text.put_str(b, "</span>");
-        }
-        or {
-            text.put_str(b, "<a class=\"perf-label\" href=\"");
-            put_link(b, ask);
-            text.put_str(b, "#kernels\">");
-            text.put_html(b, run_label(data, item));
-            text.put_str(b, "</a>");
-        }
-        if (mean.n != 0) { put_bar(b, mean.value, e - 1); }
-        or               { text.put_str(b, "<span></span>"); }
-        text.put_str(b, "<span class=\"perf-value\">");
-        put_mean(b, mean);
-        text.put_str(b, "</span></div>");
-    }
-}
-
-fun tier_title(tier: view.View) str {
-    if (text.same(tier, text.text("workload"))) { ret "Workload"; }
-    if (text.same(tier, text.text("codegen")))  { ret "Codegen"; }
-    ret "";
-}
-
-fun tier_prose(tier: view.View) str {
-    if (text.same(tier, text.text("workload"))) {
-        ret "Each language's own way of doing the job, at its standard release settings. This is the headline: what a program written the way the language means it to be written costs.";
-    }
-    if (text.same(tier, text.text("codegen"))) {
-        ret "The same statements in every language, so the ratio is the code generator's alone. Each group's geomean is drawn, then the tier's over every kernel.";
-    }
-    ret "";
-}
-
-# whether a tier is the first kernel of it
-fun first_of_tier(data: *u8, k: usize) bool {
-    val tier: view.View = s(data, snapshot.kernel(data, k).tier);
-    var i:    usize     = 0;
-    for (i < k) {
-        if (text.same(s(data, snapshot.kernel(data, i).tier), tier)) { ret false; }
-        i = i + 1;
-    }
-    ret true;
-}
-
-fun put_tier(b: *text.Buf, page: *Page, tier: view.View) {
-    if (!tier_shown(page, tier)) { ret; }
-    var groups: [snapshot.MAX_GROUPS]usize;
-    if (page.ask.group.len != 0 && facets(page, tier, ?groups[0]) == 0) { ret; }
-    text.put_str(b, "<section class=\"section wrap perf-tier\"><div class=\"section-head\"><p class=\"label\">");
-    if (text.same(tier, text.text(HEADLINE_TIER))) { text.put_str(b, "headline tier"); }
-    or                                             { text.put_str(b, "detail tier"); }
-    text.put_str(b, "</p><h2>");
-    val title: str = tier_title(tier);
-    if (title[0] != 0) { text.put_str(b, title); }
-    or                 { text.put_html(b, tier); }
-    text.put_str(b, "</h2>");
-    val prose: str = tier_prose(tier);
-    if (prose[0] != 0) {
-        text.put_str(b, "<p class=\"prose perf-prose\">");
-        text.put_str(b, prose);
-        text.put_str(b, "</p>");
-    }
-    text.put_str(b, "</div>");
-    put_chart(b, page, tier);
-    text.put_str(b, "</section>");
-}
-
-# every tier, the headline's first, then the rest in the order kernels show them
-fun put_tiers(b: *text.Buf, page: *Page) {
-    val head: *snapshot.Header = head_of(page);
-    var k:    usize            = 0;
-    for (k < head.kernels::usize) {
-        val tier: view.View = s(page.data, snapshot.kernel(page.data, k).tier);
-        if (first_of_tier(page.data, k) && text.same(tier, text.text(HEADLINE_TIER))) {
-            put_tier(b, page, tier);
-        }
-        k = k + 1;
-    }
-    k = 0;
-    for (k < head.kernels::usize) {
-        val tier: view.View = s(page.data, snapshot.kernel(page.data, k).tier);
-        if (first_of_tier(page.data, k) && !text.same(tier, text.text(HEADLINE_TIER))) {
-            put_tier(b, page, tier);
-        }
-        k = k + 1;
-    }
-}
-
-# a ratio's shade: how far it sits from parity, and on which side
-fun shade(value: f64) str {
-    if (value <= 0.5)  { ret "f3"; }
-    if (value <= 0.8)  { ret "f2"; }
-    if (value < 0.95)  { ret "f1"; }
-    if (value <= 1.05) { ret "p"; }
-    if (value < 1.25)  { ret "s1"; }
-    if (value < 2.0)   { ret "s2"; }
-    ret "s3";
-}
-
-fun put_ratio_cell(b: *text.Buf, data: *u8, col: usize, k: usize) {
-    var value: f64 = 0.0;
-    if (snapshot.ratio(data, col, k, ?value)) {
-        text.put_str(b, "<td class=\"perf-num perf-shade-");
-        text.put_str(b, shade(value));
-        text.put_str(b, "\">");
-        put_ratio(b, value);
-        text.put_str(b, "</td>");
-        ret;
-    }
-    if (snapshot.cell(data, col, k) == snapshot.ABSENT) {
-        text.put_str(b, "<td class=\"perf-num perf-none\">absent</td>");
-        ret;
-    }
-    text.put_str(b, "<td class=\"perf-num perf-none\">-</td>");
-}
-
-fun put_kernel_head(b: *text.Buf, page: *Page, k: usize) {
-    val item: *snapshot.Kernel = snapshot.kernel(page.data, k);
-    text.put_str(b, "<th scope=\"row\">");
-    text.put_html(b, s(page.data, item.name));
-    text.put_str(b, "</th><td class=\"perf-group\">");
-    text.put_html(b, s(page.data, snapshot.group(page.data, item.group::usize).name));
-    text.put_str(b, "</td>");
-}
-
-# one series' ratio for every kernel shown, across the runs shown
-fun put_matrix(b: *text.Buf, page: *Page, series: usize) {
+# the release tag and its date beside the page title
+fun put_release(b: *text.Buf, page: *Page) {
     val data: *u8              = page.data;
     val head: *snapshot.Header = head_of(page);
-    text.put_str(b, "<div class=\"perf-table-wrap\"><table class=\"perf-table\"><caption>");
-    put_series_name(b, page, series);
-    text.put_str(b, " over C, per kernel and run</caption><thead><tr><th scope=\"col\">kernel</th><th scope=\"col\">group</th>");
-    var r: usize = 0;
-    for (r < head.runs::usize) {
-        val present: opt[usize] = column_in(data, r, series);
-        if ((sel present.some) && host_shown(page, r)) {
-            val item: *snapshot.Run = snapshot.run(data, r);
-            text.put_str(b, "<th scope=\"col\" class=\"perf-num\"><a href=\"");
-            var ask: Ask = page.ask;
-            ask.run = s(data, item.name);
-            put_link(b, ask);
-            text.put_str(b, "#kernels\">");
-            text.put_html(b, s(data, item.host));
-            text.put_str(b, "<span class=\"perf-sub\">");
-            text.put_html(b, run_label(data, item));
-            text.put_str(b, "</span></a></th>");
-        }
-        r = r + 1;
-    }
-    text.put_str(b, "</tr></thead><tbody>");
-    var k: usize = 0;
-    for (k < head.kernels::usize) {
-        if (kernel_shown(page, k)) {
-            text.put_str(b, "<tr>");
-            put_kernel_head(b, page, k);
-            r = 0;
-            for (r < head.runs::usize) {
-                val col: opt[usize] = column_in(data, r, series);
-                if (sel col.some) {
-                    if (!host_shown(page, r))                            {}
-                    or (snapshot.in_run(data, snapshot.run(data, r), k)) { put_ratio_cell(b, data, col.some, k); }
-                    or                                                   { text.put_str(b, "<td class=\"perf-num perf-none\"></td>"); }
-                }
-                r = r + 1;
-            }
-            text.put_str(b, "</tr>");
-        }
-        k = k + 1;
-    }
-    text.put_str(b, "</tbody></table></div>");
-}
-
-fun find_run(page: *Page) opt[usize] {
-    if (page.ask.run.len == 0) { ret opt[usize].none{}; }
-    val head: *snapshot.Header = head_of(page);
-    var r:    usize            = 0;
-    for (r < head.runs::usize) {
-        if (text.same(s(page.data, snapshot.run(page.data, r).name), page.ask.run)) { ret opt[usize].some{r}; }
-        r = r + 1;
-    }
-    ret opt[usize].none{};
-}
-
-fun put_column_head(b: *text.Buf, data: *u8, col: *snapshot.Column, ratio: bool) {
-    text.put_str(b, "<th scope=\"col\" class=\"perf-num\" title=\"");
-    text.put_html(b, s(data, col.toolchain));
-    if (col.components.len != 0) {
-        text.put_str(b, ", ");
-        text.put_html(b, s(data, col.components));
-    }
-    text.put_str(b, "\">");
-    text.put_html(b, s(data, col.label));
-    if (ratio)         { text.put_str(b, "<span class=\"perf-sub\">ratio</span>"); }
-    if (col.reference) { text.put_str(b, "<span class=\"perf-sub\">reference</span>"); }
-    text.put_str(b, "</th>");
-}
-
-# one run's every kernel: each column's time, and each series' ratio drawn
-fun put_detail(b: *text.Buf, page: *Page, r: usize) {
-    val data: *u8              = page.data;
-    val head: *snapshot.Header = head_of(page);
-    val item: *snapshot.Run    = snapshot.run(data, r);
-    text.put_str(b, "<p class=\"note perf-run\">");
-    text.put_html(b, s(data, item.name));
-    text.put_str(b, ": ");
-    text.put_html(b, s(data, item.target));
-    if (item.cpu.len != 0) {
-        text.put_str(b, ", ");
-        text.put_html(b, s(data, item.cpu));
-    }
-    text.put_str(b, ", level ");
-    text.put_html(b, s(data, item.level));
-    text.put_str(b, ", mode ");
-    text.put_html(b, s(data, item.mode));
-    text.put_str(b, ", best of ");
-    text.put_u64(b, item.rounds::u64);
-    text.put_str(b, " rounds x ");
-    text.put_u64(b, item.reps::u64);
-    text.put_str(b, " reps. <a href=\"");
-    var ask: Ask = page.ask;
-    ask.run = view.view(nil, 0);
-    put_link(b, ask);
-    text.put_str(b, "#kernels\">every run</a></p>");
-    text.put_str(b, "<div class=\"perf-table-wrap\"><table class=\"perf-table perf-detail\"><caption>times per call, and each language's over C's reference</caption><thead><tr><th scope=\"col\">kernel</th><th scope=\"col\">group</th>");
-    var c: usize = item.first::usize;
-    for (c < (item.first + item.count)::usize) {
-        put_column_head(b, data, snapshot.column(data, c), false);
-        c = c + 1;
-    }
-    c = item.first::usize;
-    for (c < (item.first + item.count)::usize) {
-        val col: *snapshot.Column = snapshot.column(data, c);
-        if (!col.baseline && lang_shown(page, c)) {
-            put_column_head(b, data, col, true);
-            text.put_str(b, "<th scope=\"col\" class=\"perf-bar-col\"><span class=\"perf-ticks\"><span>0.25x</span><span>0.5x</span><span>1x</span><span>2x</span><span>4x</span></span></th>");
-        }
-        c = c + 1;
-    }
-    text.put_str(b, "</tr></thead><tbody>");
-    var k: usize = 0;
-    for (k < head.kernels::usize) {
-        if (kernel_shown(page, k) && snapshot.in_run(data, item, k)) {
-            text.put_str(b, "<tr>");
-            put_kernel_head(b, page, k);
-            c = item.first::usize;
-            for (c < (item.first + item.count)::usize) {
-                val ns: f64 = snapshot.cell(data, c, k);
-                text.put_str(b, "<td class=\"perf-num\">");
-                if (ns > 0.0)              { text.put_duration(b, ns); }
-                or (ns == snapshot.ABSENT) { text.put_str(b, "absent"); }
-                or                         { text.put_byte(b, '-'); }
-                text.put_str(b, "</td>");
-                c = c + 1;
-            }
-            c = item.first::usize;
-            for (c < (item.first + item.count)::usize) {
-                val col: *snapshot.Column = snapshot.column(data, c);
-                if (!col.baseline && lang_shown(page, c)) {
-                    put_ratio_cell(b, data, c, k);
-                    text.put_str(b, "<td class=\"perf-bar-col\">");
-                    var value: f64 = 0.0;
-                    if (snapshot.ratio(data, c, k, ?value)) { put_bar(b, value, series_index(page, c)); }
-                    text.put_str(b, "</td>");
-                }
-                c = c + 1;
-            }
-            text.put_str(b, "</tr>");
-        }
-        k = k + 1;
-    }
-    text.put_str(b, "</tbody></table></div>");
-}
-
-fun series_index(page: *Page, col: usize) usize {
-    var i: usize = 0;
-    for (i < page.series_count) {
-        if (same_series(page.data, page.series[i], col)) { ret i; }
-        i = i + 1;
-    }
-    ret 0;
-}
-
-fun put_kernels(b: *text.Buf, page: *Page) {
-    text.put_str(b, "<section class=\"section wrap perf-kernels\" id=\"kernels\"><div class=\"section-head\"><p class=\"label\">detail</p><h2>Kernels</h2><p class=\"prose perf-prose\">Every kernel's ratio, shaded by how far it sits from parity. A run's name opens its times. A cell reads <code>absent</code> where the language declares it cannot express the kernel.</p></div>");
-    val chosen: opt[usize] = find_run(page);
-    if (sel chosen.some) {
-        put_detail(b, page, chosen.some);
-    }
-    or {
-        var i: usize = 0;
-        for (i < page.series_count) {
-            put_matrix(b, page, page.series[i]);
-            i = i + 1;
-        }
-    }
-    text.put_str(b, "</section>");
-}
-
-fun put_option(b: *text.Buf, value: view.View, label: view.View, current: view.View) {
-    text.put_str(b, "<option value=\"");
-    text.put_html(b, value);
-    if (text.same(value, current)) { text.put_str(b, "\" selected>"); }
-    or                             { text.put_str(b, "\">"); }
-    text.put_html(b, label);
-    text.put_str(b, "</option>");
-}
-
-fun put_select_open(b: *text.Buf, name: str, label: str, all: str) {
-    text.put_str(b, "<label class=\"eco-sort perf-filter\"><span class=\"label\">");
-    text.put_str(b, label);
-    text.put_str(b, "</span><select name=\"");
-    text.put_str(b, name);
-    text.put_str(b, "\"><option value=\"\">");
-    text.put_str(b, all);
-    text.put_str(b, "</option>");
-}
-
-fun put_filters(b: *text.Buf, page: *Page) {
-    val data: *u8              = page.data;
-    val head: *snapshot.Header = head_of(page);
-    text.put_str(b, "<form class=\"perf-filters\" method=\"get\" action=\"/performance/\">");
-    put_select_open(b, "host", "host", "every host");
-    var i: usize = 0;
-    for (i < head.runs::usize) {
-        if (first_of_host(data, i)) {
-            val host: view.View = s(data, snapshot.run(data, i).host);
-            put_option(b, host, host, page.ask.host);
-        }
-        i = i + 1;
-    }
-    text.put_str(b, "</select></label>");
-    put_select_open(b, "lang", "language", "every language");
-    i = 0;
-    for (i < head.columns::usize) {
-        val col:  *snapshot.Column = snapshot.column(data, i);
-        var seen: bool             = col.baseline;
-        var j:    usize            = 0;
-        for (j < i && !seen) {
-            val other: *snapshot.Column = snapshot.column(data, j);
-            if (!other.baseline && text.same(s(data, other.lang), s(data, col.lang))) { seen = true; }
-            j = j + 1;
-        }
-        if (!seen) { put_option(b, s(data, col.lang), s(data, col.title), page.ask.lang); }
-        i = i + 1;
-    }
-    text.put_str(b, "</select></label>");
-    put_select_open(b, "tier", "tier", "every tier");
-    i = 0;
-    for (i < head.kernels::usize) {
-        if (first_of_tier(data, i)) {
-            val tier: view.View = s(data, snapshot.kernel(data, i).tier);
-            put_option(b, tier, tier, page.ask.tier);
-        }
-        i = i + 1;
-    }
-    text.put_str(b, "</select></label>");
-    put_select_open(b, "group", "group", "every group");
-    i = 0;
-    for (i < head.groups::usize) {
-        val name: view.View = s(data, snapshot.group(data, i).name);
-        var seen: bool      = false;
-        var j:    usize     = 0;
-        for (j < i) {
-            if (text.same(s(data, snapshot.group(data, j).name), name)) { seen = true; }
-            j = j + 1;
-        }
-        if (!seen) { put_option(b, name, name, page.ask.group); }
-        i = i + 1;
-    }
-    text.put_str(b, "</select></label>");
-    put_select_open(b, "run", "kernel times", "every run");
-    i = 0;
-    for (i < head.runs::usize) {
-        val name: view.View = s(data, snapshot.run(data, i).name);
-        put_option(b, name, name, page.ask.run);
-        i = i + 1;
-    }
-    text.put_str(b, "</select></label><button type=\"submit\" class=\"btn eco-apply\">apply</button><a href=\"/performance/\" class=\"btn eco-reset\">clear</a></form>");
-}
-
-fun put_headline(b: *text.Buf, page: *Page) {
-    val found: opt[Headline] = headline(page.data);
-    if (sel found.none) { ret; }
-    val line: Headline         = found.some;
-    val data: *u8              = page.data;
-    val col:  *snapshot.Column = snapshot.column(data, line.column);
-    val ref:  *snapshot.Column = snapshot.column(data, line.reference);
-    text.put_str(b, "<div class=\"panel perf-headline\"><p class=\"perf-figure\">");
-    put_ratio(b, line.value);
-    text.put_str(b, "</p><p class=\"prose\">");
-    text.put_html(b, s(data, col.title));
-    text.put_str(b, "'s time over ");
-    text.put_html(b, s(data, ref.title));
-    text.put_str(b, "'s (<code>");
-    text.put_html(b, s(data, ref.label));
-    text.put_str(b, "</code>) on the ");
-    text.put_str(b, HEADLINE_TIER);
-    text.put_str(b, " tier: the geomean of each run's geomean, over ");
-    text.put_u64(b, line.runs::u64);
-    text.put_str(b, " runs. ");
-    if (line.value < 1.0) { text.put_str(b, "Below 1x, Mach is the faster side."); }
-    or                    { text.put_str(b, "Above 1x, C is the faster side."); }
-    text.put_str(b, "</p></div>");
-}
-
-fun put_stats(b: *text.Buf, page: *Page) {
-    val data: *u8              = page.data;
-    val head: *snapshot.Header = head_of(page);
-    text.put_str(b, "<a href=\"");
+    text.put_str(b, "<span class=\"perf-head-rel\"><a href=\"");
     text.put_html(b, s(data, head.page));
-    text.put_str(b, "\" target=\"_blank\">mach-bench ");
+    text.put_str(b, "\" target=\"_blank\" rel=\"noopener\">mach-bench ");
     text.put_html(b, s(data, head.release));
     text.put_str(b, "</a>");
     if (head.published.len >= 10) {
-        text.put_str(b, ", published ");
+        text.put_str(b, " · ");
         text.put_html(b, view.view(s(data, head.published).data, 10));
     }
-    text.put_str(b, " · ");
+    text.put_str(b, "</span>");
+}
+
+# concise provenance metadata on the right of the page header
+fun put_summary(b: *text.Buf, page: *Page) {
+    val data: *u8              = page.data;
+    val head: *snapshot.Header = head_of(page);
+    text.put_str(b, "<p class=\"perf-head-meta\">");
+    if (page.has_subject) {
+        text.put_str(b, "<span>");
+        put_toolchain(b, data, page.subject);
+        text.put_str(b, "</span>");
+    }
+    text.put_str(b, "<span>");
     text.put_u64(b, head.runs::u64);
-    text.put_str(b, " runs on ");
-    var hosts: u64   = 0;
-    var r:     usize = 0;
+    if (head.runs == 1) { text.put_str(b, " run · "); }
+    or                  { text.put_str(b, " runs · "); }
+    text.put_u64(b, page.target_count::u64);
+    if (page.target_count == 1) { text.put_str(b, " target · "); }
+    or                          { text.put_str(b, " targets · "); }
+    text.put_u64(b, head.kernels::u64);
+    text.put_str(b, " benchmarks</span></p>");
+}
+
+# overview across all runs matching the active level and mode
+fun put_overview(b: *text.Buf, page: *Page) {
+    val data:    *u8              = page.data;
+    val head:    *snapshot.Header = head_of(page);
+    val cur_run: view.View        = s(data, snapshot.run(data, page.selected_run).name);
+    text.put_str(b, "<div class=\"perf-overview\" id=\"perf-overview\"><div class=\"perf-controls\">");
+
+    text.put_str(b, "<div class=\"perf-chips\" role=\"group\" aria-label=\"Benchmark tier\">");
+    var ti: usize = 0;
+    for (ti < page.tier_count) {
+        val t:      view.View = tier_view(page, ti);
+        val active: bool      = text.same(t, page.active_tier);
+        text.put_str(b, "<a class=\"eco-chip\" href=\"");
+        put_link(b, page, cur_run, t, page.active_level, page.active_mode, page.ask.ref);
+        text.put_str(b, "\" data-tier=\"");
+        text.put_html(b, t);
+        if (active) { text.put_str(b, "\" aria-current=\"true\">"); }
+        or          { text.put_str(b, "\">"); }
+        put_tier_title(b, t);
+        text.put_str(b, "<span class=\"eco-count\">");
+        text.put_u64(b, tier_kernel_count(data, t)::u64);
+        text.put_str(b, "</span></a>");
+        ti = ti + 1;
+    }
+    text.put_str(b, "</div>");
+
+    if (page.level_count > 1 || page.mode_count > 1) {
+        text.put_str(b, "<div class=\"perf-chips perf-chips-right\">");
+        if (page.level_count > 1) {
+            text.put_str(b, "<span class=\"perf-chips-label\">isa</span>");
+            var li: usize = 0;
+            for (li < page.level_count) {
+                val lv:     view.View = compare.run_field(data, page.levels[li], compare.BY_LEVEL);
+                val active: bool      = text.same(lv, page.active_level);
+                text.put_str(b, "<a class=\"eco-chip\" href=\"");
+                put_link(b, page, view.view(nil, 0), page.active_tier, lv, page.active_mode,
+                    view.view(nil, 0));
+                text.put_str(b, "\" data-level=\"");
+                text.put_html(b, lv);
+                if (active) { text.put_str(b, "\" aria-current=\"true\">"); }
+                or          { text.put_str(b, "\">"); }
+                text.put_html(b, lv);
+                text.put_str(b, "</a>");
+                li = li + 1;
+            }
+            val all_active: bool = text.same(page.active_level, text.text("all"));
+            text.put_str(b, "<a class=\"eco-chip\" href=\"");
+            put_link(b, page, view.view(nil, 0), page.active_tier, text.text("all"), page.active_mode,
+                view.view(nil, 0));
+            text.put_str(b, "\" data-level=\"all\"");
+            if (all_active) { text.put_str(b, " aria-current=\"true\""); }
+            text.put_str(b, ">all</a>");
+        }
+        if (page.mode_count > 1) {
+            text.put_str(b, "<span class=\"perf-chips-label\">mode</span>");
+            var mi: usize = 0;
+            for (mi < page.mode_count) {
+                val mv:     view.View = compare.run_field(data, page.modes[mi], compare.BY_MODE);
+                val active: bool      = text.same(mv, page.active_mode);
+                text.put_str(b, "<a class=\"eco-chip\" href=\"");
+                put_link(b, page, view.view(nil, 0), page.active_tier, page.active_level, mv,
+                    view.view(nil, 0));
+                text.put_str(b, "\" data-mode=\"");
+                text.put_html(b, mv);
+                if (active) { text.put_str(b, "\" aria-current=\"true\">"); }
+                or          { text.put_str(b, "\">"); }
+                text.put_html(b, mv);
+                text.put_str(b, "</a>");
+                mi = mi + 1;
+            }
+        }
+        text.put_str(b, "</div>");
+    }
+    text.put_str(b, "</div>");
+
+    # one scale for every visible run and language
+    var shown_runs:  [snapshot.MAX_RUNS]usize;
+    var shown_count: usize = 0;
+    var max_ratio:   f64   = 1.25;
+    var r:           usize = 0;
     for (r < head.runs::usize) {
-        if (first_of_host(data, r)) { hosts = hosts + 1; }
+        if (run_matches_filter(page, r)) {
+            shown_runs[shown_count] = r;
+            shown_count             = shown_count + 1;
+            val refc: usize = snapshot.run(data, r).reference::usize;
+            var li:   usize = 0;
+            for (li < page.lang_count) {
+                val col: opt[usize] = compare.lang_column_in_run(data, r, lang_view(page, li),
+                    page.active_tier);
+                if (sel col.some) {
+                    val m: compare.Mean = compare.pair_mean(data, col.some, refc, page.active_tier,
+                        opt[usize].none{});
+                    if (m.n != 0 && m.value > max_ratio) { max_ratio = m.value; }
+                }
+                li = li + 1;
+            }
+        }
         r = r + 1;
     }
-    text.put_u64(b, hosts);
-    text.put_str(b, " hosts");
-    val first: opt[usize] = subject(data);
-    if (sel first.some) {
-        val col: *snapshot.Column = snapshot.column(data, first.some);
-        text.put_str(b, " · ");
-        text.put_html(b, s(data, col.toolchain));
-        if (col.components.len != 0) {
-            text.put_str(b, ", ");
-            text.put_html(b, s(data, col.components));
-        }
+    val scale_max: f64  = max_ratio * 1.08;
+    val tick_pct:  f64  = 100.0 / scale_max;
+    val show_isa:  bool = text.same(page.active_level, text.text("all")) && page.level_count > 1;
+
+    text.put_str(b, "<div class=\"perf-ov-bar\">");
+    val active_prose: str = tier_prose(page.active_tier);
+    if (active_prose[0] != 0) {
+        text.put_str(b, "<p class=\"note perf-ov-desc\">");
+        text.put_str(b, active_prose);
+        text.put_str(b, "</p>");
     }
+    text.put_str(b, "<p class=\"perf-scale-cue\">relative runtime · lower is faster</p></div>");
+
+    text.put_str(b, "<div class=\"panel perf-runs-panel\"><div class=\"perf-table-wrap\"><table class=\"perf-runs-table\" style=\"--ref-at:");
+    text.put_fixed(b, tick_pct, 2);
+    text.put_str(b, "%\"><thead><tr><th scope=\"col\" class=\"perf-sticky\">run</th><th scope=\"col\">machine</th>");
+    var li: usize = 0;
+    for (li < page.lang_count) {
+        val col: *snapshot.Column = snapshot.column(data, page.langs[li]);
+        text.put_str(b, "<th scope=\"col\" class=\"perf-lang-col");
+        if (is_subject_col(page, page.langs[li])) { text.put_str(b, " is-subject"); }
+        or (col.reference)                        { text.put_str(b, " is-base"); }
+        text.put_str(b, "\"><span class=\"perf-col-title\">");
+        text.put_html(b, lang_title(page, li));
+        text.put_str(b, "</span>");
+        if (col.reference) {
+            text.put_str(b, "<span class=\"perf-col-sub\">");
+            put_col_short_label(b, data, page.langs[li]);
+            text.put_str(b, " (ref)</span>");
+        }
+        text.put_str(b, "</th>");
+        li = li + 1;
+    }
+    text.put_str(b, "</tr></thead><tbody>");
+
+    # cross-run geomeans, shown only for a language in every listed run
+    var lang_log_sum: [snapshot.MAX_COLUMNS]f64;
+    var lang_seen:    [snapshot.MAX_COLUMNS]usize;
+    var si:           usize = 0;
+    for (si < shown_count) {
+        val ri:       usize         = shown_runs[si];
+        val item:     *snapshot.Run = snapshot.run(data, ri);
+        val refc:     usize         = item.reference::usize;
+        val sel_this: bool          = ri == page.selected_run;
+
+        # the row's fastest ratio, which is highlighted
+        var row_min: f64  = 0.0;
+        var has_min: bool = false;
+        var vals:    [snapshot.MAX_COLUMNS]f64;
+        var has_val: [snapshot.MAX_COLUMNS]bool;
+        var cov_n:   [snapshot.MAX_COLUMNS]usize;
+        var cov_tot: [snapshot.MAX_COLUMNS]usize;
+        var cols_r:  [snapshot.MAX_COLUMNS]usize;
+        li = 0;
+        for (li < page.lang_count) {
+            has_val[li] = false;
+            val col: opt[usize] = compare.lang_column_in_run(data, ri, lang_view(page, li),
+                page.active_tier);
+            if (sel col.some) {
+                val m: compare.Mean = compare.pair_mean(data, col.some, refc, page.active_tier,
+                    opt[usize].none{});
+                if (m.n != 0) {
+                    has_val[li]      = true;
+                    vals[li]         = m.value;
+                    cov_n[li]        = m.n;
+                    cov_tot[li]      = m.total;
+                    cols_r[li]       = col.some;
+                    lang_log_sum[li] = lang_log_sum[li] + scalar.ln_f64(m.value);
+                    lang_seen[li]    = lang_seen[li] + 1;
+                    if (!has_min || m.value < row_min) {
+                        row_min = m.value;
+                        has_min = true;
+                    }
+                }
+            }
+            li = li + 1;
+        }
+
+        text.put_str(b, "<tr class=\"perf-run-row");
+        if (sel_this) { text.put_str(b, " is-selected"); }
+        text.put_str(b, "\" data-run=\"");
+        text.put_html(b, s(data, item.name));
+        text.put_str(b, "\"><th scope=\"row\" class=\"perf-sticky\"><a class=\"perf-run-link\" href=\"");
+        put_link(b, page, s(data, item.name), page.active_tier, page.active_level, page.active_mode,
+            view.view(nil, 0));
+        text.put_str(b, "#run\"><span class=\"perf-run-target\">");
+        put_target(b, s(data, item.target));
+        text.put_str(b, "</span>");
+        val setup: view.View = compare.setup(data, ri);
+        if (setup.len != 0 || show_isa) {
+            text.put_str(b, "<span class=\"perf-run-sub\">");
+            if (setup.len != 0)             { text.put_html(b, setup); }
+            if (setup.len != 0 && show_isa) { text.put_str(b, " · "); }
+            if (show_isa)                   { text.put_html(b, s(data, item.level)); }
+            text.put_str(b, "</span>");
+        }
+        text.put_str(b, "</a></th><td class=\"perf-machine\">");
+        val cpu: view.View = trim(s(data, item.cpu));
+        if (cpu.len != 0) { text.put_html(b, cpu); }
+        or                { text.put_html(b, s(data, item.host)); }
+        text.put_str(b, "</td>");
+
+        li = 0;
+        for (li < page.lang_count) {
+            text.put_str(b, "<td class=\"perf-ov-cell");
+            if (has_val[li] && vals[li] <= row_min * 1.005) { text.put_str(b, " is-best"); }
+            text.put_str(b, "\">");
+            if (has_val[li]) {
+                val pct: f64 = vals[li] / scale_max * 100.0;
+                text.put_str(b, "<div class=\"perf-ov-nums\"><span class=\"perf-ov-val\">");
+                put_ratio(b, vals[li]);
+                text.put_str(b, "</span>");
+                if (cov_n[li] < cov_tot[li]) {
+                    text.put_str(b, "<span class=\"perf-ov-cov\">");
+                    text.put_u64(b, cov_n[li]::u64);
+                    text.put_byte(b, '/');
+                    text.put_u64(b, cov_tot[li]::u64);
+                    text.put_str(b, "</span>");
+                }
+                text.put_str(b, "</div><span class=\"perf-micro-track\"><span class=\"perf-micro-bar");
+                if (is_subject_col(page, cols_r[li])) { text.put_str(b, " is-subject"); }
+                or (cols_r[li] == refc)               { text.put_str(b, " is-base"); }
+                text.put_str(b, "\" style=\"width:");
+                text.put_fixed(b, pct, 2);
+                text.put_str(b, "%\"></span></span>");
+            }
+            or {
+                text.put_str(b, "<span class=\"perf-na\">-</span>");
+            }
+            text.put_str(b, "</td>");
+            li = li + 1;
+        }
+        text.put_str(b, "</tr>");
+        si = si + 1;
+    }
+    text.put_str(b, "</tbody>");
+
+    if (shown_count > 1) {
+        text.put_str(b, "<tfoot><tr class=\"perf-geomean-row\"><th scope=\"row\" class=\"perf-sticky\">geomean</th><td class=\"perf-machine\">across ");
+        text.put_u64(b, shown_count::u64);
+        text.put_str(b, " runs</td>");
+        li = 0;
+        for (li < page.lang_count) {
+            text.put_str(b, "<td class=\"perf-ov-cell\">");
+            if (lang_seen[li] == shown_count) {
+                val gm:  f64 = scalar.exp_f64(lang_log_sum[li] / shown_count::f64);
+                val pct: f64 = gm / scale_max * 100.0;
+                text.put_str(b, "<div class=\"perf-ov-nums\"><span class=\"perf-ov-val\">");
+                put_ratio(b, gm);
+                text.put_str(b, "</span></div><span class=\"perf-micro-track\"><span class=\"perf-micro-bar");
+                if (is_subject_col(page, page.langs[li]))            { text.put_str(b, " is-subject"); }
+                or (snapshot.column(data, page.langs[li]).reference) { text.put_str(b, " is-base"); }
+                text.put_str(b, "\" style=\"width:");
+                text.put_fixed(b, pct, 2);
+                text.put_str(b, "%\"></span></span>");
+            }
+            or {
+                text.put_str(b, "<span class=\"perf-na\">");
+                text.put_u64(b, lang_seen[li]::u64);
+                text.put_byte(b, '/');
+                text.put_u64(b, shown_count::u64);
+                text.put_str(b, " runs</span>");
+            }
+            text.put_str(b, "</td>");
+            li = li + 1;
+        }
+        text.put_str(b, "</tr></tfoot>");
+    }
+    text.put_str(b, "</table></div></div>");
+    text.put_str(b, "<p class=\"note perf-ov-note\">Every column in a run is timed on the same machine in interleaved passes, reporting the fastest round. Ratios are geometric means relative to each run's reference (1.00x), so lower is faster. Cross-run geomeans appear only for languages measured in every listed run. Select a run to inspect its benchmarks below.</p></div>");
+}
+
+# sorted horizontal bar card for one tier inside the selected run
+fun put_summary_card(b: *text.Buf, page: *Page, r: usize, base: usize, tier: view.View) {
+    val data:  *u8   = page.data;
+    var cols:  [snapshot.MAX_COLUMNS]usize;
+    val count: usize = compare.run_columns_by_speed(data, r, base, tier, ?cols[0],
+        snapshot.MAX_COLUMNS);
+    var means: [snapshot.MAX_COLUMNS]compare.Mean;
+    var max_v: f64   = 1.0;
+    var total: usize = 0;
+    var i:     usize = 0;
+    for (i < count) {
+        means[i] = compare.pair_mean(data, cols[i], base, tier, opt[usize].none{});
+        if (means[i].total > total)                    { total = means[i].total; }
+        if (means[i].n != 0 && means[i].value > max_v) { max_v = means[i].value; }
+        i = i + 1;
+    }
+    if (total == 0) { ret; }
+    val axis_max: f64 = nice_axis_max(max_v);
+    val ref_pct:  f64 = 100.0 / axis_max;
+
+    text.put_str(b, "<div class=\"panel perf-card\"><div class=\"panel-head perf-card-head\"><span>");
+    put_tier_title(b, tier);
+    text.put_str(b, " (");
+    text.put_u64(b, total::u64);
+    text.put_str(b, ")</span><span class=\"perf-card-sub\">geomean vs ");
+    text.put_html(b, s(data, snapshot.column(data, base).title));
+    val base_lbl: view.View = s(data, snapshot.column(data, base).label);
+    if (base_lbl.len != 0
+        && text.compare_folded(base_lbl, s(data, snapshot.column(data, base).title)) != 0) {
+        text.put_str(b, " · ");
+        text.put_html(b, base_lbl);
+    }
+    text.put_str(b, " · lower is faster</span></div>");
+    val short_desc: str = tier_short(tier);
+    if (short_desc[0] != 0) {
+        text.put_str(b, "<p class=\"perf-card-desc\">");
+        text.put_str(b, short_desc);
+        text.put_str(b, "</p>");
+    }
+    text.put_str(b, "<div class=\"perf-bars\" style=\"--ref-at:");
+    text.put_fixed(b, ref_pct, 2);
+    text.put_str(b, "%\">");
+
+    i = 0;
+    for (i < count) {
+        val c: *snapshot.Column = snapshot.column(data, cols[i]);
+        text.put_str(b, "<div class=\"perf-bar-row");
+        if (is_subject_col(page, cols[i])) { text.put_str(b, " is-subject"); }
+        or (cols[i] == base)               { text.put_str(b, " is-base"); }
+        text.put_str(b, "\"><div class=\"perf-bar-who\"><span class=\"perf-bar-lang\">");
+        text.put_html(b, s(data, c.title));
+        text.put_str(b, "</span><span class=\"perf-bar-var\">");
+        put_col_short_label(b, data, cols[i]);
+        text.put_str(b, "</span></div><div class=\"perf-bar-track\">");
+        if (means[i].n != 0) {
+            val pct: f64 = means[i].value / axis_max * 100.0;
+            text.put_str(b, "<span class=\"perf-bar-fill\" style=\"width:");
+            text.put_fixed(b, pct, 2);
+            text.put_str(b, "%\"></span>");
+        }
+        text.put_str(b, "</div><div class=\"perf-bar-num\">");
+        if (means[i].n != 0) {
+            put_ratio(b, means[i].value);
+            if (means[i].n < means[i].total) {
+                text.put_str(b, "<span class=\"perf-bar-cov\">");
+                text.put_u64(b, means[i].n::u64);
+                text.put_byte(b, '/');
+                text.put_u64(b, means[i].total::u64);
+                text.put_str(b, "</span>");
+            }
+        }
+        or {
+            text.put_str(b, "<span class=\"perf-na\">-</span>");
+        }
+        text.put_str(b, "</div></div>");
+        i = i + 1;
+    }
+
+    text.put_str(b, "<div class=\"perf-bar-axis\" aria-hidden=\"true\"><span>0x</span><span style=\"left:");
+    text.put_fixed(b, ref_pct, 2);
+    text.put_str(b, "%\">1.0x</span><span>");
+    text.put_fixed(b, axis_max, 1);
+    text.put_str(b, "x</span></div></div></div>");
+}
+
+# deduplicated toolchain ledger for the selected run
+fun put_toolchains(b: *text.Buf, page: *Page, r: usize) {
+    val data: *u8           = page.data;
+    val item: *snapshot.Run = snapshot.run(data, r);
+    text.put_str(b, "<dl class=\"perf-toolchains\">");
+    var c: usize = item.first::usize;
+    for (c < (item.first + item.count)::usize) {
+        val col: *snapshot.Column = snapshot.column(data, c);
+        var dup: bool             = false;
+        var p:   usize            = item.first::usize;
+        for (p < c && !dup) {
+            val prev: *snapshot.Column = snapshot.column(data, p);
+            if (text.same(s(data, prev.lang), s(data, col.lang))
+                && text.same(s(data, prev.toolchain), s(data, col.toolchain))
+                && text.same(s(data, prev.components), s(data, col.components))) {
+                dup = true;
+            }
+            p = p + 1;
+        }
+        if (!dup) {
+            text.put_str(b, "<div><dt>");
+            text.put_html(b, s(data, col.title));
+            text.put_str(b, "</dt><dd>");
+            put_toolchain(b, data, c);
+            text.put_str(b, "</dd></div>");
+        }
+        c = c + 1;
+    }
+    text.put_str(b, "</dl>");
+}
+
+# unified benchmark table for one tier: exact times, ratios and per-row proportional bars
+fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usize,
+    col_count: usize, tier: view.View) {
+    val data:  *u8              = page.data;
+    val head:  *snapshot.Header = head_of(page);
+    val owner: *snapshot.Run    = snapshot.run(data, r);
+    val check: compare.Mean     = compare.pair_mean(data, base, base, tier, opt[usize].none{});
+    if (check.total == 0) { ret; }
+
+    text.put_str(b, "<div class=\"perf-tier-block\" data-tier-block=\"");
+    text.put_html(b, tier);
+    text.put_str(b, "\"><div class=\"perf-tier-top\"><div><h3>");
+    put_tier_title(b, tier);
+    text.put_str(b, "</h3>");
+    val prose: str = tier_prose(tier);
+    if (prose[0] != 0) {
+        text.put_str(b, "<p class=\"note\">");
+        text.put_str(b, prose);
+        text.put_str(b, "</p>");
+    }
+    text.put_str(b, "</div><p class=\"perf-scale-cue\">");
+    text.put_u64(b, check.total::u64);
+    text.put_str(b, " benchmarks · lower is faster</p></div><div class=\"panel perf-bench-panel\"><div class=\"perf-table-wrap\"><table class=\"perf-bench-table\" style=\"--ref-at:");
+    text.put_fixed(b, 100.0 / DETAIL_SCALE_MAX, 2);
+    text.put_str(b, "%\"><thead><tr><th scope=\"col\" class=\"perf-sticky\">benchmark</th>");
+
+    var ci: usize = 0;
+    for (ci < col_count) {
+        val col: *snapshot.Column = snapshot.column(data, cols[ci]);
+        text.put_str(b, "<th scope=\"col\" class=\"perf-col-head");
+        if (is_subject_col(page, cols[ci])) { text.put_str(b, " is-subject"); }
+        or (cols[ci] == base)               { text.put_str(b, " is-base"); }
+        text.put_str(b, "\"><span class=\"perf-col-title\">");
+        text.put_html(b, s(data, col.title));
+        text.put_str(b, "</span><span class=\"perf-col-sub\">");
+        put_col_short_label(b, data, cols[ci]);
+        if (cols[ci] == base) { text.put_str(b, " (1.00x)"); }
+        text.put_str(b, "</span></th>");
+        ci = ci + 1;
+    }
+    text.put_str(b, "</tr></thead><tbody>");
+
+    var g: usize = 0;
+    for (g < head.groups::usize) {
+        val grp: *snapshot.Group = snapshot.group(data, g);
+        if (!text.same(s(data, grp.tier), tier)) {
+            g = g + 1;
+            cnt;
+        }
+        var any: bool  = false;
+        var k:   usize = 0;
+        for (k < head.kernels::usize) {
+            if (snapshot.kernel(data, k).group::usize == g && snapshot.in_run(data, owner, k)) {
+                if (!any) {
+                    any = true;
+                    text.put_str(b, "<tr class=\"perf-grp-row\" data-group=\"");
+                    text.put_html(b, s(data, grp.name));
+                    text.put_str(b, "\"><th scope=\"row\" class=\"perf-sticky\">");
+                    text.put_html(b, s(data, grp.name));
+                    text.put_str(b, "</th>");
+                    ci = 0;
+                    for (ci < col_count) {
+                        val gm: compare.Mean = compare.pair_mean(data, cols[ci], base, tier,
+                            opt[usize].some{g});
+                        text.put_str(b, "<td class=\"perf-grp-val\">");
+                        if (gm.n != 0) { put_ratio(b, gm.value); }
+                        or             { text.put_str(b, "-"); }
+                        text.put_str(b, "</td>");
+                        ci = ci + 1;
+                    }
+                    text.put_str(b, "</tr>");
+                }
+
+                # the row's fastest time, which is highlighted
+                var row_min: f64  = 0.0;
+                var has_any: bool = false;
+                ci = 0;
+                for (ci < col_count) {
+                    val ns: f64 = snapshot.cell(data, cols[ci], k);
+                    if (ns > 0.0) {
+                        if (!has_any || ns < row_min) { row_min = ns; }
+                        has_any = true;
+                    }
+                    ci = ci + 1;
+                }
+                val base_ns: f64 = snapshot.cell(data, base, k);
+
+                text.put_str(b, "<tr class=\"perf-kern-row\" data-group=\"");
+                text.put_html(b, s(data, grp.name));
+                text.put_str(b, "\"><th scope=\"row\" class=\"perf-sticky\">");
+                text.put_html(b, s(data, snapshot.kernel(data, k).name));
+                text.put_str(b, "</th>");
+
+                ci = 0;
+                for (ci < col_count) {
+                    val ns: f64 = snapshot.cell(data, cols[ci], k);
+                    text.put_str(b, "<td class=\"perf-cell");
+                    if (ns > 0.0 && has_any && ns <= row_min * 1.005) { text.put_str(b, " is-best"); }
+                    if (is_subject_col(page, cols[ci]))               { text.put_str(b, " is-subject"); }
+                    or (cols[ci] == base)                             { text.put_str(b, " is-base"); }
+                    text.put_str(b, "\">");
+                    if (ns > 0.0) {
+                        text.put_str(b, "<div class=\"perf-cell-nums\"><span class=\"perf-cell-time\">");
+                        text.put_duration(b, ns);
+                        text.put_str(b, "</span>");
+                        if (base_ns > 0.0) {
+                            val ratio: f64  = ns / base_ns;
+                            var pct:   f64  = ratio / DETAIL_SCALE_MAX * 100.0;
+                            val over:  bool = pct > 100.0;
+                            if (over) { pct = 100.0; }
+                            text.put_str(b, "<span class=\"perf-cell-ratio\">");
+                            put_ratio(b, ratio);
+                            text.put_str(b, "</span></div><span class=\"perf-cell-track\"><span class=\"perf-cell-bar");
+                            if (over) { text.put_str(b, " is-clipped"); }
+                            text.put_str(b, "\" style=\"width:");
+                            text.put_fixed(b, pct, 2);
+                            text.put_str(b, "%\"></span></span>");
+                        }
+                        or {
+                            text.put_str(b, "</div>");
+                        }
+                    }
+                    or (ns == snapshot.ABSENT) {
+                        text.put_str(b, "<span class=\"perf-na\" title=\"not expressible in ");
+                        text.put_html(b, s(data, snapshot.column(data, cols[ci]).title));
+                        text.put_str(b, "\">n/a</span>");
+                    }
+                    or {
+                        text.put_str(b, "<span class=\"perf-na\">-</span>");
+                    }
+                    text.put_str(b, "</td>");
+                    ci = ci + 1;
+                }
+                text.put_str(b, "</tr>");
+            }
+            k = k + 1;
+        }
+        g = g + 1;
+    }
+    text.put_str(b, "</tbody><tfoot><tr class=\"perf-geomean-row\"><th scope=\"row\" class=\"perf-sticky\">geomean</th>");
+    ci = 0;
+    for (ci < col_count) {
+        val tm: compare.Mean = compare.pair_mean(data, cols[ci], base, tier, opt[usize].none{});
+        text.put_str(b, "<td class=\"perf-grp-val\">");
+        if (tm.n != 0) { put_ratio(b, tm.value); }
+        or             { text.put_str(b, "-"); }
+        text.put_str(b, "</td>");
+        ci = ci + 1;
+    }
+    text.put_str(b, "</tr></tfoot></table></div></div></div>");
+}
+
+# the selected run: its header, pickers, summary cards, toolchains and benchmark tables
+fun put_run_section(b: *text.Buf, page: *Page) {
+    val data: *u8              = page.data;
+    val head: *snapshot.Header = head_of(page);
+    val r:    usize            = page.selected_run;
+    val item: *snapshot.Run    = snapshot.run(data, r);
+    val base: usize            = page.selected_base;
+
+    text.put_str(b, "<section class=\"section wrap perf-run\" id=\"run\" aria-labelledby=\"perf-run-title\"><div class=\"perf-run-head\"><div class=\"section-head\"><p class=\"label\">run breakdown</p><h2 id=\"perf-run-title\">");
+    put_target(b, s(data, item.target));
+    val setup: view.View = compare.setup(data, r);
+    if (setup.len != 0) {
+        text.put_str(b, " · ");
+        text.put_html(b, setup);
+    }
+    text.put_str(b, "<span class=\"chip perf-isa-chip\">");
+    text.put_html(b, s(data, item.level));
+    text.put_str(b, "</span></h2><p class=\"note\"><code>");
+    text.put_html(b, s(data, item.host));
+    text.put_str(b, "</code>");
+    val cpu: view.View = trim(s(data, item.cpu));
+    if (cpu.len != 0) {
+        text.put_str(b, " · ");
+        text.put_html(b, cpu);
+    }
+    text.put_str(b, " · best of ");
+    text.put_u64(b, item.rounds::u64);
+    text.put_str(b, " rounds of ");
+    text.put_u64(b, item.reps::u64);
+    text.put_str(b, " reps</p></div>");
+
+    text.put_str(b, "<form class=\"perf-toolbar\" method=\"get\" action=\"/performance/#run\">");
+    if (!text.same(page.active_tier, page.default_tier)) {
+        text.put_str(b, "<input type=\"hidden\" name=\"tier\" value=\"");
+        text.put_html(b, page.active_tier);
+        text.put_str(b, "\" />");
+    }
+    if (!text.same(page.active_level, page.default_level)) {
+        text.put_str(b, "<input type=\"hidden\" name=\"level\" value=\"");
+        text.put_html(b, page.active_level);
+        text.put_str(b, "\" />");
+    }
+    if (!text.same(page.active_mode, page.default_mode)) {
+        text.put_str(b, "<input type=\"hidden\" name=\"mode\" value=\"");
+        text.put_html(b, page.active_mode);
+        text.put_str(b, "\" />");
+    }
+
+    text.put_str(b, "<label class=\"eco-sort perf-select\"><span class=\"label\">run</span><select name=\"run\" data-pick-run>");
+    var ri: usize = 0;
+    for (ri < head.runs::usize) {
+        val other: *snapshot.Run = snapshot.run(data, ri);
+        text.put_str(b, "<option value=\"");
+        text.put_html(b, s(data, other.name));
+        if (ri == r) { text.put_str(b, "\" selected>"); }
+        or           { text.put_str(b, "\">"); }
+        put_target(b, s(data, other.target));
+        val os: view.View = compare.setup(data, ri);
+        if (os.len != 0) {
+            text.put_str(b, " · ");
+            text.put_html(b, os);
+        }
+        if (page.level_count > 1) {
+            text.put_str(b, " · ");
+            text.put_html(b, s(data, other.level));
+        }
+        text.put_str(b, "</option>");
+        ri = ri + 1;
+    }
+    text.put_str(b, "</select></label>");
+
+    text.put_str(b, "<label class=\"eco-sort perf-select\"><span class=\"label\">baseline</span><select name=\"ref\" data-pick-ref>");
+    var c: usize = item.first::usize;
+    for (c < (item.first + item.count)::usize) {
+        val col: *snapshot.Column = snapshot.column(data, c);
+        text.put_str(b, "<option value=\"");
+        put_col_key(b, data, c);
+        if (c == base) { text.put_str(b, "\" selected>"); }
+        or             { text.put_str(b, "\">"); }
+        text.put_html(b, s(data, col.title));
+        val lbl: view.View = s(data, col.label);
+        if (lbl.len != 0 && text.compare_folded(lbl, s(data, col.title)) != 0) {
+            text.put_str(b, " (");
+            text.put_html(b, lbl);
+            text.put_byte(b, ')');
+        }
+        if (col.reference) { text.put_str(b, " · ref"); }
+        text.put_str(b, "</option>");
+        c = c + 1;
+    }
+    text.put_str(b, "</select></label><button type=\"submit\" class=\"btn perf-apply\">apply</button></form></div>");
+
+    text.put_str(b, "<div class=\"perf-summaries\">");
+    var ti: usize = 0;
+    for (ti < page.tier_count) {
+        put_summary_card(b, page, r, base, tier_view(page, ti));
+        ti = ti + 1;
+    }
+    text.put_str(b, "</div>");
+
+    put_toolchains(b, page, r);
+
+    # perf.js fills and shows the breakdown controls
+    text.put_str(b, "<div class=\"perf-bench-bar\" data-bench-bar hidden></div>");
+
+    var cols:      [snapshot.MAX_COLUMNS]usize;
+    val col_count: usize = compare.run_columns_ordered(data, r, base, ?cols[0],
+        snapshot.MAX_COLUMNS);
+    text.put_str(b, "<div class=\"perf-tiers\" id=\"perf-tiers\">");
+    ti = 0;
+    for (ti < page.tier_count) {
+        put_tier_table(b, page, r, base, ?cols[0], col_count, tier_view(page, ti));
+        ti = ti + 1;
+    }
+    text.put_str(b, "</div></section>");
+}
+
+# json string escaping safe inside <script type="application/json">
+fun put_json_str(b: *text.Buf, v: view.View) {
+    text.put_byte(b, '"');
+    var i: usize = 0;
+    for (i < v.len) {
+        val c: u8 = v.data[i]::u8;
+        if (c == '"')  { text.put_str(b, "\\\""); }
+        or (c == '\\') { text.put_str(b, "\\\\"); }
+        or (c == '\n') { text.put_str(b, "\\n"); }
+        or (c == '\r') { text.put_str(b, "\\r"); }
+        or (c == '\t') { text.put_str(b, "\\t"); }
+        or (c == '<')  { text.put_str(b, "\\u003c"); }
+        or (c == '>')  { text.put_str(b, "\\u003e"); }
+        or (c == '&')  { text.put_str(b, "\\u0026"); }
+        or (c < 32)    { text.put_byte(b, ' '); }
+        or             { text.put_byte(b, c); }
+        i = i + 1;
+    }
+    text.put_byte(b, '"');
+}
+
+# compact json payload for progressive client-side switching in perf.js
+fun put_data(b: *text.Buf, page: *Page) {
+    val data: *u8              = page.data;
+    val head: *snapshot.Header = head_of(page);
+    text.put_str(b, "{\"subject\":");
+    if (page.has_subject) { put_json_str(b, s(data, snapshot.column(data, page.subject).lang)); }
+    or                    { text.put_str(b, "null"); }
+
+    text.put_str(b, ",\"defaults\":{\"tier\":");
+    put_json_str(b, page.default_tier);
+    text.put_str(b, ",\"level\":");
+    put_json_str(b, page.default_level);
+    text.put_str(b, ",\"mode\":");
+    put_json_str(b, page.default_mode);
+    text.put_str(b, "},\"tiers\":[");
+    var ti: usize = 0;
+    for (ti < page.tier_count) {
+        if (ti != 0) { text.put_byte(b, ','); }
+        put_json_str(b, tier_view(page, ti));
+        ti = ti + 1;
+    }
+
+    text.put_str(b, "],\"langs\":[");
+    var li: usize = 0;
+    for (li < page.lang_count) {
+        val col: *snapshot.Column = snapshot.column(data, page.langs[li]);
+        if (li != 0) { text.put_byte(b, ','); }
+        text.put_str(b, "{\"lang\":");
+        put_json_str(b, s(data, col.lang));
+        text.put_str(b, ",\"title\":");
+        put_json_str(b, s(data, col.title));
+        text.put_str(b, ",\"label\":");
+        put_json_str(b, s(data, col.label));
+        text.put_str(b, ",\"variant\":");
+        put_json_str(b, s(data, col.variant));
+        text.put_str(b, ",\"reference\":");
+        if (col.reference) { text.put_str(b, "true}"); }
+        or                 { text.put_str(b, "false}"); }
+        li = li + 1;
+    }
+
+    text.put_str(b, "],\"groups\":[");
+    var g: usize = 0;
+    for (g < head.groups::usize) {
+        val grp: *snapshot.Group = snapshot.group(data, g);
+        if (g != 0) { text.put_byte(b, ','); }
+        text.put_str(b, "{\"name\":");
+        put_json_str(b, s(data, grp.name));
+        text.put_str(b, ",\"tier\":");
+        put_json_str(b, s(data, grp.tier));
+        text.put_byte(b, '}');
+        g = g + 1;
+    }
+
+    text.put_str(b, "],\"kernels\":[");
+    var k: usize = 0;
+    for (k < head.kernels::usize) {
+        val kern: *snapshot.Kernel = snapshot.kernel(data, k);
+        if (k != 0) { text.put_byte(b, ','); }
+        text.put_str(b, "{\"name\":");
+        put_json_str(b, s(data, kern.name));
+        text.put_str(b, ",\"tier\":");
+        put_json_str(b, s(data, kern.tier));
+        text.put_str(b, ",\"group\":");
+        text.put_u64(b, kern.group::u64);
+        text.put_byte(b, '}');
+        k = k + 1;
+    }
+
+    text.put_str(b, "],\"runs\":[");
+    var r: usize = 0;
+    for (r < head.runs::usize) {
+        val item: *snapshot.Run = snapshot.run(data, r);
+        if (r != 0) { text.put_byte(b, ','); }
+        text.put_str(b, "{\"name\":");
+        put_json_str(b, s(data, item.name));
+        text.put_str(b, ",\"host\":");
+        put_json_str(b, s(data, item.host));
+        text.put_str(b, ",\"target\":");
+        put_json_str(b, s(data, item.target));
+        text.put_str(b, ",\"cpu\":");
+        put_json_str(b, trim(s(data, item.cpu)));
+        text.put_str(b, ",\"level\":");
+        put_json_str(b, s(data, item.level));
+        text.put_str(b, ",\"mode\":");
+        put_json_str(b, s(data, item.mode));
+        text.put_str(b, ",\"setup\":");
+        put_json_str(b, compare.setup(data, r));
+        text.put_str(b, ",\"reps\":");
+        text.put_u64(b, item.reps::u64);
+        text.put_str(b, ",\"rounds\":");
+        text.put_u64(b, item.rounds::u64);
+        text.put_str(b, ",\"ref\":");
+        text.put_u64(b, (item.reference - item.first)::u64);
+        text.put_str(b, ",\"cols\":[");
+        var c: usize = item.first::usize;
+        for (c < (item.first + item.count)::usize) {
+            val col: *snapshot.Column = snapshot.column(data, c);
+            if (c != item.first::usize) { text.put_byte(b, ','); }
+            text.put_str(b, "{\"lang\":");
+            put_json_str(b, s(data, col.lang));
+            text.put_str(b, ",\"title\":");
+            put_json_str(b, s(data, col.title));
+            text.put_str(b, ",\"variant\":");
+            put_json_str(b, s(data, col.variant));
+            text.put_str(b, ",\"label\":");
+            put_json_str(b, s(data, col.label));
+            text.put_str(b, ",\"toolchain\":");
+            put_json_str(b, trim(s(data, col.toolchain)));
+            text.put_str(b, ",\"components\":");
+            put_json_str(b, s(data, col.components));
+            text.put_str(b, ",\"reference\":");
+            if (col.reference) { text.put_str(b, "true"); }
+            or                 { text.put_str(b, "false"); }
+            text.put_str(b, ",\"ns\":[");
+            k = 0;
+            for (k < head.kernels::usize) {
+                if (k != 0) { text.put_byte(b, ','); }
+                val ns: f64 = snapshot.cell(data, c, k);
+                if (ns > 0.0)              { text.put_fixed(b, ns, 2); }
+                or (ns == snapshot.ABSENT) { text.put_str(b, "-1"); }
+                or                         { text.put_str(b, "null"); }
+                k = k + 1;
+            }
+            text.put_str(b, "]}");
+            c = c + 1;
+        }
+        text.put_str(b, "]}");
+        r = r + 1;
+    }
+    text.put_str(b, "]}");
 }
 
 fun put_part(b: *text.Buf, page: *Page, name: view.View) {
-    val head: *snapshot.Header = head_of(page);
-    if (head == nil) {
+    if (!page.ready) {
         if (text.same(name, text.text("notice"))) {
-            text.put_str(b, "<p class=\"note eco-notice\">The results are unavailable right now. Read them in <a href=\"https://github.com/briar-systems/mach-bench/releases/latest\" target=\"_blank\">mach-bench's latest release</a> instead.</p>");
+            text.put_str(b, "<p class=\"note eco-notice\">Benchmark results are unavailable right now. Read them in <a href=\"https://github.com/briar-systems/mach-bench/releases/latest\" target=\"_blank\" rel=\"noopener\">mach-bench's latest release</a> instead.</p>");
         }
-        or (text.same(name, text.text("stats"))) {
-            text.put_str(b, "<a href=\"https://github.com/briar-systems/mach-bench/releases/latest\" target=\"_blank\">mach-bench's latest release</a>");
+        or (text.same(name, text.text("data"))) {
+            text.put_str(b, "null");
         }
         ret;
     }
-    if (text.same(name, text.text("stats")))    { put_stats(b, page); }
-    if (text.same(name, text.text("headline"))) { put_headline(b, page); }
-    if (text.same(name, text.text("filters")))  { put_filters(b, page); }
-    if (text.same(name, text.text("tiers")))    { put_tiers(b, page); }
-    if (text.same(name, text.text("kernels")))  { put_kernels(b, page); }
+    if (text.same(name, text.text("release")))  { put_release(b, page); }
+    if (text.same(name, text.text("summary")))  { put_summary(b, page); }
+    if (text.same(name, text.text("overview"))) { put_overview(b, page); }
+    if (text.same(name, text.text("run")))      { put_run_section(b, page); }
+    if (text.same(name, text.text("data")))     { put_data(b, page); }
 }
 
 # the page for a view, into `b`
@@ -909,52 +1266,6 @@ pub fun render(b: *text.Buf, page: *Page) {
             cnt;
         }
         text.put_byte(b, TEMPLATE[i]);
-        i = i + 1;
-    }
-}
-
-# the badge's document: the headline and the release it is from
-pub fun put_json(b: *text.Buf, data: *u8, len: usize) {
-    val head: *snapshot.Header = snapshot.header(data, len);
-    if (head == nil) {
-        text.put_str(b, "{\"release\":null,\"headline\":null}\n");
-        ret;
-    }
-    text.put_str(b, "{\"release\":\"");
-    put_json_text(b, s(data, head.release));
-    text.put_str(b, "\",\"published\":\"");
-    put_json_text(b, s(data, head.published));
-    text.put_str(b, "\",\"headline\":");
-    val found: opt[Headline] = headline(data);
-    if (sel found.none) {
-        text.put_str(b, "null}\n");
-        ret;
-    }
-    val line: Headline = found.some;
-    text.put_str(b, "{\"tier\":\"");
-    text.put_str(b, HEADLINE_TIER);
-    text.put_str(b, "\",\"language\":\"");
-    put_json_text(b, s(data, snapshot.column(data, line.column).title));
-    text.put_str(b, "\",\"against\":\"");
-    put_json_text(b, s(data, snapshot.column(data, line.reference).label));
-    text.put_str(b, "\",\"runs\":");
-    text.put_u64(b, line.runs::u64);
-    text.put_str(b, ",\"geomean\":");
-    text.put_fixed(b, line.value, 4);
-    text.put_str(b, "}}\n");
-}
-
-# text inside a json string: quotes, backslashes and control bytes escaped
-fun put_json_text(b: *text.Buf, value: view.View) {
-    var i: usize = 0;
-    for (i < value.len) {
-        val c: u8 = value.data[i]::u8;
-        if (c == '"' || c == '\\') {
-            text.put_byte(b, '\\');
-            text.put_byte(b, c);
-        }
-        or (c < 32) { text.put_str(b, " "); }
-        or          { text.put_byte(b, c); }
         i = i + 1;
     }
 }
