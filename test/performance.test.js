@@ -280,6 +280,11 @@ test("every measured language is shown side by side, with partial coverage and a
   checkKernel(linux, m, GCC, "rust", "release", "result_chain");
   checkKernel(linux, m, GCC, "zig", "ReleaseFast", "result_chain");
   assert.ok(linux.includes('title="not expressible in Go">n/a</span>'), "go's absent kernel is marked");
+  // the fixture holds go ahead of rust, and the toolchains and baseline choices still follow the page's language order
+  const tools = [...linux.match(/<dl class="perf-toolchains">.*?<\/dl>/)[0].matchAll(/<dt>([^<]*)<\/dt>/g)].map((t) => t[1]);
+  assert.deepEqual(tools, ["C", "mach", "Rust", "Zig", "Go"]);
+  const choices = [...linux.match(/<select name="ref" data-pick-ref>.*?<\/select>/)[0].matchAll(/<option[^>]*>([^<]*)<\/option>/g)].map((o) => o[1]);
+  assert.deepEqual(choices, ["C (cc -O2)", "C (cc -O3) · ref", "mach", "Rust (cargo --release)", "Zig (zig -O ReleaseFast)", "Go (go build)"]);
   // the benchmark table leads with the baseline and its language's other variant, then the page's language order
   const heads = [...linux.match(/<table class="perf-bench-table".*?<\/thead>/)[0].matchAll(/<span class="perf-col-title">([^<]*)<\/span><span class="perf-col-sub">([^<]*)<\/span>/g)].map((h) => `${h[1]} ${h[2]}`);
   assert.deepEqual(heads, ["C cc -O3 (1.00x)", "C cc -O2", "mach release", "Rust cargo --release", "Zig zig -O ReleaseFast", "Go go build"]);
@@ -297,4 +302,34 @@ test("every measured language is shown side by side, with partial coverage and a
       if (value > best * 1.005 + 0.01) { assert.ok(!v[1], `${v[2]} is not starred`); }
     });
   }
+});
+
+test("every bar is on the fixed 3x scale, and one past it is drawn full and clipped with its number in full", STUB, async () => {
+  await ready("v0.6.3");
+  const page = (await get("/performance/")).body;
+  const m = model(LANGUAGES);
+  const table = page.match(/<table class="perf-runs-table" style="--ref-at:([^"]*)">.*?<\/table>/);
+  assert.equal(table[1], "33.33%", "the reference mark sits at 1x on a 3x scale");
+  const go = m.langs.indexOf("go");
+  const rows = [...table[0].matchAll(/<tr class="perf-(?:run|geomean)-row[^"]*"[^>]*>(.*?)<\/tr>/g)].map((r) => r[1]);
+  assert.equal(rows.length, 3, "two runs and the geomean row");
+  for (const row of rows) {
+    const cells = [...row.matchAll(/<td class="perf-ov-cell[^"]*">(.*?)<\/td>/g)].map((c) => c[1]);
+    const value = parseFloat(cells[go].match(/<span class="perf-ov-val">([^<]*)x<\/span>/)[1]);
+    assert.ok(value > 3, `go reads ${value}x, past the scale`);
+    assert.match(cells[go], /<span class="perf-micro-bar is-clipped" style="width:100\.00%"><\/span>/);
+    const mach = cells[m.langs.indexOf("mach")];
+    const ratio = parseFloat(mach.match(/<span class="perf-ov-val">([^<]*)x<\/span>/)[1]);
+    const width = parseFloat(mach.match(/<span class="perf-micro-bar is-subject" style="width:([^%]*)%"><\/span>/)[1]);
+    assert.ok(Math.abs(width - ratio / 3 * 100) < 0.5, `mach's ${ratio}x bar is ${width}% of the scale`);
+  }
+  // the run's tier cards share the scale: the same mark, go clipped, and an axis ending at 3.0x
+  const linux = (await get(`/performance/?run=${encodeURIComponent(GCC)}`)).body;
+  const cards = [...linux.matchAll(/<div class="perf-bars" style="--ref-at:([^"]*)">(.*?)<\/div><\/div><\/div>/g)];
+  assert.equal(cards.length, 2, "a card for each tier");
+  for (const [, at, card] of cards) {
+    assert.equal(at, "33.33%");
+    assert.ok(card.endsWith('<span style="left:33.33%">1.0x</span><span>3.0x</span>'), "the axis ends at the scale");
+  }
+  assert.match(cards.find((c) => c[2].includes("is-clipped"))[2], /<span class="perf-bar-fill is-clipped" style="width:100\.00%"><\/span>/);
 });

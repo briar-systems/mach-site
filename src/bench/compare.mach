@@ -340,6 +340,20 @@ pub fun run_columns_ordered(data: *u8, r: usize, base: usize, output: *usize, ca
     ret count;
 }
 
+# all columns in run `r` in LANG_ORDER, a language's variants in snapshot order
+pub fun run_columns_by_language(data: *u8, r: usize, output: *usize, capacity: usize) usize {
+    val item:  *snapshot.Run = snapshot.run(data, r);
+    var count: usize         = 0;
+    var c:     usize         = item.first::usize;
+    for (c < (item.first + item.count)::usize && count < capacity) {
+        output[count] = c;
+        count         = count + 1;
+        c             = c + 1;
+    }
+    order_by_language(data, output, 0, count);
+    ret count;
+}
+
 # all columns in run `r` sorted fastest-to-slowest by geomean over `tier`
 pub fun run_columns_by_speed(data: *u8, r: usize, base: usize, tier: view.View, output: *usize,
     capacity: usize) usize {
