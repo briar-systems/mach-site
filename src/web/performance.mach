@@ -292,7 +292,7 @@ fun put_target(b: *text.Buf, target: view.View) {
 }
 
 fun put_tier_title(b: *text.Buf, tier: view.View) {
-    if (text.same(tier, text.text("workload"))) { text.put_str(b, "Programs"); }
+    if (text.same(tier, text.text("workload"))) { text.put_str(b, "Real workloads"); }
     or (text.same(tier, text.text("codegen")))  { text.put_str(b, "Code generation"); }
     or                                          { text.put_html(b, tier); }
 }
@@ -687,9 +687,24 @@ fun put_overview(b: *text.Buf, page: *Page) {
         text.put_str(b, "<tfoot><tr class=\"perf-geomean-row\"><th scope=\"row\" class=\"perf-sticky\">geomean</th><td class=\"perf-machine\">across ");
         text.put_u64(b, shown_count::u64);
         text.put_str(b, " runs</td>");
+        var foot_min: f64  = 0.0;
+        var foot_has: bool = false;
         li = 0;
         for (li < page.lang_count) {
-            text.put_str(b, "<td class=\"perf-ov-cell\">");
+            if (lang_seen[li] == shown_count) {
+                val gm: f64 = scalar.exp_f64(lang_log_sum[li] / shown_count::f64);
+                if (!foot_has || gm < foot_min) { foot_min = gm; }
+                foot_has = true;
+            }
+            li = li + 1;
+        }
+        li = 0;
+        for (li < page.lang_count) {
+            text.put_str(b, "<td class=\"perf-ov-cell");
+            if (lang_seen[li] == shown_count && scalar.exp_f64(lang_log_sum[li] / shown_count::f64) <= foot_min * 1.005) {
+                text.put_str(b, " is-best");
+            }
+            text.put_str(b, "\">");
             if (lang_seen[li] == shown_count) {
                 val gm:  f64 = scalar.exp_f64(lang_log_sum[li] / shown_count::f64);
                 val pct: f64 = gm / scale_max * 100.0;
@@ -976,10 +991,21 @@ fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usiz
         g = g + 1;
     }
     text.put_str(b, "</tbody><tfoot><tr class=\"perf-geomean-row\"><th scope=\"row\" class=\"perf-sticky\">geomean</th>");
+    var foot_min: f64  = 0.0;
+    var foot_has: bool = false;
     ci = 0;
     for (ci < col_count) {
         val tm: compare.Mean = compare.pair_mean(data, cols[ci], base, tier, opt[usize].none{});
-        text.put_str(b, "<td class=\"perf-grp-val\">");
+        if (tm.n != 0 && (!foot_has || tm.value < foot_min)) { foot_min = tm.value; }
+        if (tm.n != 0)                                       { foot_has = true; }
+        ci = ci + 1;
+    }
+    ci = 0;
+    for (ci < col_count) {
+        val tm: compare.Mean = compare.pair_mean(data, cols[ci], base, tier, opt[usize].none{});
+        text.put_str(b, "<td class=\"perf-grp-val");
+        if (tm.n != 0 && tm.value <= foot_min * 1.005) { text.put_str(b, " is-best"); }
+        text.put_str(b, "\">");
         if (tm.n != 0) { put_ratio(b, tm.value); }
         or             { text.put_str(b, "-"); }
         text.put_str(b, "</td>");
