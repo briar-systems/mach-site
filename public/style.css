@@ -116,7 +116,6 @@ svg { display: block; }
 .section-head { display: flex; flex-direction: column; gap: 12px; }
 .section h2 { font-size: 36px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
 .split { display: grid; grid-template-columns: 440px minmax(0, 1fr); gap: 56px; }
-.split-head { align-items: end; }
 .split-even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* spec strip */
@@ -171,8 +170,7 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .more-muted { color: var(--text-dim); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
 .more-muted:hover { color: var(--text); text-decoration-color: var(--accent); }
 .chip { font-size: 13px; padding: 2px 10px; border: 1px solid var(--line-strong); }
-.chip-warn { color: var(--accent); border-color: var(--accent); }
-.chip-warn:hover { background: var(--accent); color: #000000; }
+a.chip:hover { color: var(--text); border-color: var(--text-dim); }
 
 /* targets */
 .targets-left, .targets-right { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
@@ -180,7 +178,6 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .axes dt { font-size: 13px; color: var(--text-dim); padding-top: 5px; }
 .axes dd { display: flex; flex-wrap: wrap; gap: 6px; }
 .axes dd span { padding: 3px 9px; font-size: 13px; color: #E0E0E0; border: 1px solid var(--line-strong); }
-.axes dd span.is-soon { color: var(--text-dim); border-style: dashed; border-color: var(--text-faint); }
 
 /* compiler proof & quickstart */
 .proof-col, .start-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
@@ -211,9 +208,6 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .eco.is-ready .eco-tools { display: flex; flex-direction: column; gap: 16px; }
 .eco.is-ready .eco-grid { display: grid; }
 .eco.is-ready .eco-grid:empty { display: none; }
-.eco-fallback { display: none; }
-.eco.is-failed .eco-fallback { display: block; }
-.eco-fallback a { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; }
 .eco-bar { display: flex; gap: 16px; align-items: stretch; }
 .eco-search { flex: 1; min-width: 0; }
 .eco-search input {

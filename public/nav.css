@@ -57,9 +57,16 @@ body { display: flex; flex-direction: column; overflow: hidden; }
   .brand span { display: none; }
 }
 
-@media (max-width: 360px) {
+/* each step keeps the four links, 34 monospace characters, inside the window down to the next step */
+@media (max-width: 400px) {
   .nav-inner { column-gap: 10px; }
   .nav-links { gap: 10px; font-size: 13px; }
+}
+
+@media (max-width: 347px) {
+  :root { --nav-gutter: 10px; }
+  .nav-inner { column-gap: 8px; }
+  .nav-links { gap: 8px; font-size: 12px; }
 }
 
 @media print {
