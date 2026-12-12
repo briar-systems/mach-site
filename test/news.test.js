@@ -225,6 +225,32 @@ test("the sitemap lists each page once, by its canonical address", () => {
   });
 });
 
+test("a page with no canonical address of its own ends its chain unlisted, and one served nowhere is refused", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mach-sitemap-"));
+  const none = fs.mkdtempSync(path.join(os.tmpdir(), "mach-sitemap-web-"));
+  try {
+    fs.writeFileSync(path.join(dir, "a.html"), '<link rel="canonical" href="b.html">');
+    fs.writeFileSync(path.join(dir, "b.html"), "<p>no canonical</p>");
+    fs.writeFileSync(path.join(dir, "c.html"), '<link rel="canonical" href="https://machlang.org/c.html">');
+    assert.deepEqual(Array.from(sitemap.pages(dir, none).keys()), [SITE + "/c.html"]);
+    fs.writeFileSync(path.join(dir, "d.html"), '<link rel="canonical" href="gone.html">');
+    assert.throws(() => sitemap.pages(dir, none), /no page is served there/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(none, { recursive: true, force: true });
+  }
+});
+
+test("an empty kind's list is kept out of search", () => {
+  built(path.join(ROOT, "news"), (read, items) => {
+    for (const kind of Object.keys(news.KINDS)) {
+      const html = read("news/kind/" + kind + "/index.html");
+      if (items.some((it) => it.kind === kind)) { assert.match(html, /rel="canonical"/, kind); }
+      else { assert.match(html, /<meta name="robots" content="noindex" \/>/, kind); assert.doesNotMatch(html, /rel="canonical"/, kind); }
+    }
+  });
+});
+
 test("robots.txt names the sitemap", () => {
   assert.match(fs.readFileSync(path.join(ROOT, "public", "robots.txt"), "utf8"), /^Sitemap: https:\/\/machlang\.org\/sitemap\.xml$/m);
 });

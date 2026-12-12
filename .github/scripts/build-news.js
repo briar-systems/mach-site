@@ -264,7 +264,8 @@ function list(items, kind) {
   const head = [
     `        <title>${esc(title)}</title>`,
     `        <meta name="description" content="${esc(description)}" />`,
-    `        <link rel="canonical" href="${SITE}${url}" />`,
+    // an empty list is not one to find in search
+    shown.length ? `        <link rel="canonical" href="${SITE}${url}" />` : `        <meta name="robots" content="noindex" />`,
     sharing({ type: "website", title, description, url: SITE + url, image: IMAGE, wide: false }),
   ].join("\n");
   const body = `            <main class="news">

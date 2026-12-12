@@ -33,16 +33,18 @@ function pages(pub, templates) {
   const files = html(pub).map((file) => [file, SITE + "/" + path.relative(pub, file).split(path.sep).join("/")])
     .concat(html(templates).map((file) => [file, null]));
   const named = new Map();
+  const served = new Set();
   const dated = new Map();
   for (const [file, at] of files) {
     const text = fs.readFileSync(file, "utf8");
     const canonical = /<link rel="canonical" href="([^"]+)"/.exec(text);
+    // a directory's index is served at the directory too
+    const where = at ? [at].concat(at.endsWith("/index.html") ? [at.slice(0, -"index.html".length)] : []) : [];
+    for (const w of where) { served.add(w); }
     if (!canonical) { continue; }
     const url = new URL(canonical[1], at || SITE + "/").href.replace(/#.*$/, "");
     if (!url.startsWith(SITE + "/")) { throw new Error(file + ": its canonical address " + url + " is not on " + SITE); }
-    // a directory's index is served at the directory too
-    const served = at ? [at].concat(at.endsWith("/index.html") ? [at.slice(0, -"index.html".length)] : []) : [url];
-    for (const where of served) { named.set(where, url); }
+    for (const w of at ? where : [url]) { served.add(w); named.set(w, url); }
     const modified = /<meta property="article:modified_time" content="(\d{4}-\d{2}-\d{2})"/.exec(text);
     if (modified) { dated.set(url, modified[1]); }
   }
@@ -54,7 +56,9 @@ function pages(pub, templates) {
       seen.add(url);
       url = named.get(url);
     }
-    if (named.get(url) !== url) { throw new Error("a page names " + url + " as canonical, and no page is served there"); }
+    // a chain that ends at a page with no canonical address of its own lists nothing
+    if (!named.has(url) && served.has(url)) { continue; }
+    if (!named.has(url)) { throw new Error("a page names " + url + " as canonical, and no page is served there"); }
     found.set(url, dated.get(url) || null);
   }
   return found;
