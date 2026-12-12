@@ -405,11 +405,20 @@ fun first_of_host(data: *u8, r: usize) bool {
 
 fun put_run_rows(b: *text.Buf, page: *Page, r: usize, tier: view.View, groups: *usize,
     count: usize, lines: usize) {
-    val data:  *u8           = page.data;
-    val item:  *snapshot.Run = snapshot.run(data, r);
-    var shown: bool          = false;
-    var e:     usize         = 0;
-    for (e < page.series_count * lines) {
+    val data:    *u8           = page.data;
+    val item:    *snapshot.Run = snapshot.run(data, r);
+    val entries: usize         = page.series_count * lines;
+    var ask:     Ask           = page.ask;
+    ask.run = s(data, item.name);
+    if (entries > 1) {
+        text.put_str(b, "<a class=\"perf-run-name\" href=\"");
+        put_link(b, ask);
+        text.put_str(b, "#kernels\">");
+        text.put_html(b, run_label(data, item));
+        text.put_str(b, "</a>");
+    }
+    var e: usize = 0;
+    for (e < entries) {
         val series: usize      = page.series[e / lines];
         val group:  opt[usize] = facet(groups, count, e % lines);
         val col:    opt[usize] = column_in(data, r, series);
@@ -423,19 +432,24 @@ fun put_run_rows(b: *text.Buf, page: *Page, r: usize, tier: view.View, groups: *
         put_line_name(b, page, series, group, tier);
         text.put_str(b, " ");
         put_mean(b, mean);
-        text.put_str(b, "\"><a class=\"perf-label\" href=\"");
-        var ask: Ask = page.ask;
-        ask.run = s(data, item.name);
-        put_link(b, ask);
-        text.put_str(b, "#kernels\">");
-        if (!shown) { text.put_html(b, run_label(data, item)); }
-        text.put_str(b, "</a>");
+        text.put_str(b, "\">");
+        if (entries > 1) {
+            text.put_str(b, "<span class=\"perf-label perf-line\">");
+            put_line_name(b, page, series, group, tier);
+            text.put_str(b, "</span>");
+        }
+        or {
+            text.put_str(b, "<a class=\"perf-label\" href=\"");
+            put_link(b, ask);
+            text.put_str(b, "#kernels\">");
+            text.put_html(b, run_label(data, item));
+            text.put_str(b, "</a>");
+        }
         if (mean.n != 0) { put_bar(b, mean.value, e - 1); }
         or               { text.put_str(b, "<span></span>"); }
         text.put_str(b, "<span class=\"perf-value\">");
         put_mean(b, mean);
         text.put_str(b, "</span></div>");
-        shown = true;
     }
 }
 
@@ -468,7 +482,12 @@ fun first_of_tier(data: *u8, k: usize) bool {
 
 fun put_tier(b: *text.Buf, page: *Page, tier: view.View) {
     if (!tier_shown(page, tier)) { ret; }
-    text.put_str(b, "<section class=\"section wrap perf-tier\"><div class=\"section-head\"><p class=\"label\">tier</p><h2>");
+    var groups: [snapshot.MAX_GROUPS]usize;
+    if (page.ask.group.len != 0 && facets(page, tier, ?groups[0]) == 0) { ret; }
+    text.put_str(b, "<section class=\"section wrap perf-tier\"><div class=\"section-head\"><p class=\"label\">");
+    if (text.same(tier, text.text(HEADLINE_TIER))) { text.put_str(b, "headline tier"); }
+    or                                             { text.put_str(b, "detail tier"); }
+    text.put_str(b, "</p><h2>");
     val title: str = tier_title(tier);
     if (title[0] != 0) { text.put_str(b, title); }
     or                 { text.put_html(b, tier); }
@@ -560,7 +579,7 @@ fun put_matrix(b: *text.Buf, page: *Page, series: usize) {
             put_link(b, ask);
             text.put_str(b, "#kernels\">");
             text.put_html(b, s(data, item.host));
-            text.put_str(b, "<span>");
+            text.put_str(b, "<span class=\"perf-sub\">");
             text.put_html(b, run_label(data, item));
             text.put_str(b, "</span></a></th>");
         }
@@ -609,8 +628,8 @@ fun put_column_head(b: *text.Buf, data: *u8, col: *snapshot.Column, ratio: bool)
     }
     text.put_str(b, "\">");
     text.put_html(b, s(data, col.label));
-    if (ratio)         { text.put_str(b, "<span>ratio</span>"); }
-    if (col.reference) { text.put_str(b, "<span>reference</span>"); }
+    if (ratio)         { text.put_str(b, "<span class=\"perf-sub\">ratio</span>"); }
+    if (col.reference) { text.put_str(b, "<span class=\"perf-sub\">reference</span>"); }
     text.put_str(b, "</th>");
 }
 

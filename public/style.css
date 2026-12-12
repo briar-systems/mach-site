@@ -309,7 +309,9 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .perf-chart { display: flex; flex-direction: column; padding: 16px 24px; }
 .perf-row { display: grid; grid-template-columns: 200px minmax(0, 1fr) 150px; align-items: center; column-gap: 16px; min-height: 20px; }
 .perf-label { font-size: 14px; color: var(--text-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.perf-label:hover { color: var(--accent); }
+.perf-label:hover, .perf-run-name:hover { color: var(--accent); }
+.perf-run-name { padding-top: 6px; font-size: 14px; color: var(--text-body); }
+.perf-line { padding-left: 16px; font-size: 13px; color: var(--text-dim); }
 .perf-value { font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .perf-host { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 14px 0 4px; font-size: 15px; font-weight: 700; border-top: 1px solid var(--line); }
 .perf-axis + .perf-host { border-top: 0; }
@@ -332,7 +334,7 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .perf-table caption { caption-side: top; text-align: left; padding: 12px 16px; font-size: 13px; color: var(--text-dim); border-bottom: 1px solid var(--line); }
 .perf-table th, .perf-table td { padding: 6px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
 .perf-table thead th { vertical-align: bottom; font-weight: 400; color: var(--text-dim); }
-.perf-table thead th span { display: block; font-size: 12px; color: var(--text-faint); }
+.perf-sub { display: block; font-size: 12px; color: var(--text-faint); }
 .perf-table tbody th { font-weight: 400; color: var(--text); }
 .perf-table tbody tr:hover { background: var(--bg-raised); }
 .perf-group { color: var(--text-faint); }

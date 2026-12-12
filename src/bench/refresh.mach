@@ -300,8 +300,9 @@ fun take_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     val progress: i64 = settle(refresher);
     if (progress == 0) { ret pending(); }
     if (progress < 0) {
-        ret failed(refresher, "mach-bench's latest release could not be fetched",
-            outbound.cause(?refresher.exchange)::u64);
+        val cause: u64 = outbound.cause(?refresher.exchange)::u64;
+        outbound.finish(?refresher.exchange);
+        ret failed(refresher, "mach-bench's latest release could not be fetched", cause);
     }
     val code: u64 = outbound.response(?refresher.exchange).status::u64;
     if (code != 200) {
@@ -346,8 +347,9 @@ fun take_download(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     val progress: i64 = settle(refresher);
     if (progress == 0) { ret pending(); }
     if (progress < 0) {
-        ret failed(refresher, "results.json could not be fetched",
-            outbound.cause(?refresher.exchange)::u64);
+        val cause: u64 = outbound.cause(?refresher.exchange)::u64;
+        outbound.finish(?refresher.exchange);
+        ret failed(refresher, "results.json could not be fetched", cause);
     }
     val code: u64 = outbound.response(?refresher.exchange).status::u64;
     if (code == 200) { ret publish(refresher, run); }
