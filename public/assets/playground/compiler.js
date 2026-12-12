@@ -110,7 +110,7 @@
     async function check(req) {
       await init();
       sync(req);
-      const argv = project.command(req.settings, "check");
+      const argv = project.command(info.targets, req.settings, "check");
       return Object.assign(report(await mach(argv.concat(["--report", "json"]))), { command: argv });
     }
 
@@ -133,7 +133,7 @@
       // listings are read back by directory, so the last build's go first. the
       // objects stay, for the compiler's own cache
       for (const kind of Object.keys(LISTINGS)) { fs.remove("/" + project.workDir(req.settings) + "/" + kind); }
-      const argv = project.command(req.settings, "build");
+      const argv = project.command(info.targets, req.settings, "build");
       const out = Object.assign(report(await mach(argv.concat(["--report", "json", "-v"]))), {
         command: argv,
         artifact: null,
@@ -141,7 +141,7 @@
         mirl: [],
       });
       if (!out.ok) { return out; }
-      const kinds = project.emits(req.settings);
+      const kinds = project.emits(info.targets, req.settings);
       if (kinds.indexOf("exe") !== -1) {
         const built = out.summary.built && out.summary.built[0];
         out.artifact = built && built.out ? fs.read("/" + built.out) : null;
