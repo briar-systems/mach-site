@@ -35,8 +35,8 @@ need    = []
 # hedge and laurel.
 [dep.std]
 git = "https://github.com/briar-systems/mach-std"
-ref = "tag/v10.9.1"
-pin = "16dbd9df13c750ad75f6c1cf7b73d943d8efdbf0"
+ref = "tag/v10.10.0"
+pin = "fc0fc33dc0c34ae3544930dddfaeef0fab301d5c"
 
 [dep.http]
 git = "https://github.com/briar-systems/mach-http"
