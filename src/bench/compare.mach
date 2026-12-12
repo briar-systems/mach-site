@@ -103,24 +103,51 @@ fun listed(data: *u8, list: *usize, count: usize, lang: view.View) bool {
     ret false;
 }
 
-# every distinct language across all runs, each as its first column index:
-# reference language first, subject second, then peers in run order
+# the languages left to right on the performance page, by results.json lang
+# key. a language not listed follows them in the order the snapshot first holds it
+val LANG_ORDER: [_]str = [_]str{"c", "mach", "cpp", "rust", "zig", "go", "hare"};
+
+# a language's place in LANG_ORDER, else past every listed one by its first column
+fun lang_rank(data: *u8, lang: view.View) usize {
+    val listed_count: usize = $length_of(LANG_ORDER);
+    var i:            usize = 0;
+    for (i < listed_count) {
+        if (snapshot.same_text(lang, LANG_ORDER[i])) { ret i; }
+        i = i + 1;
+    }
+    val head: *snapshot.Header = data::*snapshot.Header;
+    var c:    usize            = 0;
+    for (c < head.columns::usize && !text.same(lang_of(data, c), lang)) { c = c + 1; }
+    ret listed_count + c;
+}
+
+# stable sort of `cols[from..count]` by language rank, which keeps a language's variants together
+fun order_by_language(data: *u8, cols: *usize, from: usize, count: usize) {
+    var i: usize = from + 1;
+    for (i < count) {
+        val cur:  usize = cols[i];
+        val rank: usize = lang_rank(data, lang_of(data, cur));
+        var j:    usize = i;
+        for (j > from && lang_rank(data, lang_of(data, cols[j - 1])) > rank) {
+            cols[j] = cols[j - 1];
+            j       = j - 1;
+        }
+        cols[j] = cur;
+        i       = i + 1;
+    }
+}
+
+# every distinct language across all runs in LANG_ORDER, each as its
+# reference column when it has one, else its first column
 pub fun all_languages(data: *u8, output: *usize, capacity: usize) usize {
     val head:  *snapshot.Header = data::*snapshot.Header;
-    val first: opt[usize]       = subject(data);
     var count: usize            = 0;
     var pass:  u8               = 0;
-    for (pass < 3) {
+    for (pass < 2) {
         var c: usize = 0;
         for (c < head.columns::usize && count < capacity) {
-            val lang:   view.View = lang_of(data, c);
-            var wanted: bool      = false;
-            if (pass == 0) { wanted = snapshot.column(data, c).reference; }
-            or (pass == 1) {
-                if (sel first.some) { wanted = text.same(lang, lang_of(data, first.some)); }
-            }
-            or (pass == 2) { wanted = true; }
-            if (wanted && !listed(data, output, count, lang)) {
+            val wanted: bool = pass == 1 || snapshot.column(data, c).reference;
+            if (wanted && !listed(data, output, count, lang_of(data, c))) {
                 output[count] = c;
                 count         = count + 1;
             }
@@ -128,6 +155,7 @@ pub fun all_languages(data: *u8, output: *usize, capacity: usize) usize {
         }
         pass = pass + 1;
     }
+    order_by_language(data, output, 0, count);
     ret count;
 }
 
@@ -280,12 +308,14 @@ pub fun find_base_column(data: *u8, r: usize, ref_ask: view.View) usize {
     ret item.reference::usize;
 }
 
-# all columns in run `r`, ordered with `base` first, subject second, then the rest
+# all columns in run `r`: `base` first, its language's other variants next,
+# then the rest in LANG_ORDER
 pub fun run_columns_ordered(data: *u8, r: usize, base: usize, output: *usize, capacity: usize)
     usize {
-    val item:  *snapshot.Run = snapshot.run(data, r);
-    val subj:  opt[usize]    = subject(data);
-    var count: usize         = 0;
+    val item:      *snapshot.Run = snapshot.run(data, r);
+    val base_lang: view.View     = lang_of(data, base);
+    var count:     usize         = 0;
+    var grouped:   usize         = 0;
     if (count < capacity) {
         output[count] = base;
         count         = count + 1;
@@ -295,16 +325,18 @@ pub fun run_columns_ordered(data: *u8, r: usize, base: usize, output: *usize, ca
         var c: usize = item.first::usize;
         for (c < (item.first + item.count)::usize && count < capacity) {
             if (c != base) {
-                val is_subj: bool = (sel subj.some) && text.same(lang_of(data, c), lang_of(data, subj.some));
-                if ((pass == 0 && is_subj) || (pass == 1 && !is_subj)) {
+                val same: bool = text.same(lang_of(data, c), base_lang);
+                if ((pass == 0 && same) || (pass == 1 && !same)) {
                     output[count] = c;
                     count         = count + 1;
                 }
             }
             c = c + 1;
         }
+        if (pass == 0) { grouped = count; }
         pass = pass + 1;
     }
+    order_by_language(data, output, grouped, count);
     ret count;
 }
 
