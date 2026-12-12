@@ -35,6 +35,7 @@ use std.types.option.opt;
 use std.types.result.res;
 use std.types.size.usize;
 use std.types.string.str;
+use std.types.string.str_len;
 use std.types.view;
 
 pub val PERIOD_NS:  u64 = 300000000000;
@@ -300,18 +301,18 @@ fun begin_query(refresher: *Refresher, run: *hedge_task.Run) bool {
 }
 
 fun find(value: *json_value.Value, name: str) *json_value.Value {
-    if (value == nil || value.kind != json_value.OBJECT) { ret nil; }
-    val found: opt[*json_value.Value] = json_value.value_find(value, name);
+    if (value == nil || json_value.value_kind(value) != json_value.OBJECT) { ret nil; }
+    val found: opt[*json_value.Value] = json_value.value_find(value, name, str_len(name));
     if (sel found.none) { ret nil; }
     ret found.some;
 }
 
 fun is_string(value: *json_value.Value) bool {
-    ret value != nil && value.kind == json_value.STRING;
+    ret value != nil && json_value.value_kind(value) == json_value.STRING;
 }
 
 fun raw(value: *json_value.Value) view.View {
-    ret view.view(value.str_val::*char, value.str_len);
+    ret string_view(value);
 }
 
 fun name_byte(c: u8) bool {
@@ -355,20 +356,20 @@ fun gather(refresher: *Refresher) bool {
     val root: *json_value.Value = ?refresher.listed;
     refresher.entries    = find(root, "entries");
     refresher.categories = find(root, "categories");
-    if (refresher.entries == nil || refresher.entries.kind != json_value.ARRAY
-        || refresher.categories == nil || refresher.categories.kind != json_value.ARRAY
-        || refresher.entries.count > MAX_ENTRIES) { ret false; }
+    if (refresher.entries == nil || json_value.value_kind(refresher.entries) != json_value.ARRAY
+        || refresher.categories == nil || json_value.value_kind(refresher.categories) != json_value.ARRAY
+        || json_value.value_count(refresher.entries) > MAX_ENTRIES) { ret false; }
     var i: usize = 0;
-    for (i < refresher.categories.count) {
-        val item: *json_value.Value = ?refresher.categories.children[i];
+    for (i < json_value.value_count(refresher.categories)) {
+        val item: *json_value.Value = child(refresher.categories, i);
         if (!is_string(find(item, "id")) || !is_string(find(item, "title"))
             || !is_string(find(item, "description"))) { ret false; }
         i = i + 1;
     }
     refresher.target_len = 0;
     i                    = 0;
-    for (i < refresher.entries.count) {
-        val item: *json_value.Value = ?refresher.entries.children[i];
+    for (i < json_value.value_count(refresher.entries)) {
+        val item: *json_value.Value = child(refresher.entries, i);
         if (!is_string(find(item, "id")) || !is_string(find(item, "name"))
             || !is_string(find(item, "url")) || !is_string(find(item, "description"))
             || !is_string(find(item, "category"))) { ret false; }
@@ -429,7 +430,7 @@ fun write_meta(refresher: *Refresher, index: usize, repo: *json_value.Value) boo
     val forks:  *json_value.Value = find(repo, "forkCount");
     val pushed: *json_value.Value = find(repo, "pushedAt");
     if (!is_string(name) || !is_string(owner) || !is_string(pushed) || stars == nil
-        || stars.kind != json_value.NUMBER || forks == nil || forks.kind != json_value.NUMBER) {
+        || json_value.value_kind(stars) != json_value.NUMBER || forks == nil || json_value.value_kind(forks) != json_value.NUMBER) {
         ret false;
     }
     val start: usize    = refresher.meta_len;
@@ -439,9 +440,9 @@ fun write_meta(refresher: *Refresher, index: usize, repo: *json_value.Value) boo
     text.put_str(?b, ",\"owner\":");
     put_quoted(?b, owner);
     text.put_str(?b, ",\"stars\":");
-    text.put_i64(?b, stars.num_val);
+    text.put_i64(?b, json_value.value_number(stars));
     text.put_str(?b, ",\"forks\":");
-    text.put_i64(?b, forks.num_val);
+    text.put_i64(?b, json_value.value_number(forks));
     text.put_str(?b, ",\"pushed\":");
     put_quoted(?b, pushed);
     text.put_str(?b, ",\"license\":");
@@ -481,7 +482,7 @@ fun take_answer(refresher: *Refresher) bool {
     var root: json_value.Value;
     if (!github.parse_body(?refresher.github, ?refresher.query_heap, ?root)) { ret false; }
     val data: *json_value.Value = find(?root, "data");
-    if (data == nil || data.kind != json_value.OBJECT) { ret false; }
+    if (data == nil || json_value.value_kind(data) != json_value.OBJECT) { ret false; }
     var i: usize = 0;
     for (i < refresher.batch_len) {
         var alias: [24]u8;
@@ -491,7 +492,7 @@ fun take_answer(refresher: *Refresher) bool {
         alias[b.len] = 0;
         val target: *Target           = ?refresher.targets[refresher.batch_at + i];
         val repo:   *json_value.Value = find(data, (?alias[0])::str);
-        if (repo != nil && repo.kind == json_value.OBJECT) {
+        if (repo != nil && json_value.value_kind(repo) == json_value.OBJECT) {
             if (!write_meta(refresher, target.entry, repo)) { ret false; }
         }
         or {
@@ -514,8 +515,8 @@ fun take_answer(refresher: *Refresher) bool {
 
 fun category_used(refresher: *Refresher, id: view.View) bool {
     var i: usize = 0;
-    for (i < refresher.entries.count) {
-        if (text.same(raw(find(?refresher.entries.children[i], "category")), id)) {
+    for (i < json_value.value_count(refresher.entries)) {
+        if (text.same(raw(find(child(refresher.entries, i), "category")), id)) {
             ret true;
         }
         i = i + 1;
@@ -533,8 +534,8 @@ fun write_document(refresher: *Refresher) bool {
     text.put_str(?b, "\",\"categories\":[");
     var first: bool  = true;
     var i:     usize = 0;
-    for (i < refresher.categories.count) {
-        val item: *json_value.Value = ?refresher.categories.children[i];
+    for (i < json_value.value_count(refresher.categories)) {
+        val item: *json_value.Value = child(refresher.categories, i);
         if (category_used(refresher, raw(find(item, "id")))) {
             if (!first) { text.put_byte(?b, ','); }
             first = false;
@@ -550,8 +551,8 @@ fun write_document(refresher: *Refresher) bool {
     }
     text.put_str(?b, "],\"entries\":[");
     i = 0;
-    for (i < refresher.entries.count) {
-        val item:  *json_value.Value = ?refresher.entries.children[i];
+    for (i < json_value.value_count(refresher.entries)) {
+        val item:  *json_value.Value = child(refresher.entries, i);
         val found: *Found            = ?refresher.found[i];
         if (i != 0) { text.put_byte(?b, ','); }
         text.put_str(?b, "{\"id\":");
@@ -567,7 +568,7 @@ fun write_document(refresher: *Refresher) bool {
         if (found.present && found.official) { text.put_str(?b, ",\"official\":true"); }
         or                                   { text.put_str(?b, ",\"official\":false"); }
         val archived: *json_value.Value = find(item, "archived");
-        if (archived != nil && archived.kind == json_value.BOOL && archived.bool_val != 0) {
+        if (archived != nil && json_value.value_kind(archived) == json_value.BOOL && json_value.value_bool(archived)) {
             text.put_str(?b, ",\"archived\":true");
         }
         or { text.put_str(?b, ",\"archived\":false"); }
@@ -663,12 +664,12 @@ fun finish_run(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     fixed.reset(?refresher.listing_state);
     var described: usize = 0;
     var i:         usize = 0;
-    for (i < refresher.entries.count) {
+    for (i < json_value.value_count(refresher.entries)) {
         if (refresher.found[i].present) { described = described + 1; }
         i = i + 1;
     }
     print.printlnf("site: catalog refreshed: {} entries, {} with github metadata",
-        refresher.entries.count, described);
+        json_value.value_count(refresher.entries), described);
     refresher.phase = PHASE_START;
     ret done();
 }
@@ -686,4 +687,18 @@ fun step(state: ptr, run: *hedge_task.Run) service.Step {
     if (refresher.phase == PHASE_BATCH)   { ret next_batch(refresher, run); }
     if (refresher.phase == PHASE_QUERY)   { ret take_query(refresher, run); }
     ret finish_run(refresher, run);
+}
+
+# the element or member value at i, which the caller keeps below the count
+fun child(value: *json_value.Value, i: usize) *json_value.Value {
+    val got: opt[*json_value.Value] = json_value.value_get(value, i);
+    if (sel got.none) { ret nil; }
+    ret got.some;
+}
+
+# a string value's raw bytes
+fun string_view(value: *json_value.Value) view.View {
+    var n: usize = 0;
+    val p: *u8   = json_value.value_string(value, ?n);
+    ret view.view(p::*char, n);
 }

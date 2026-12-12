@@ -28,6 +28,7 @@ use std.types.option.opt;
 use std.types.result.res;
 use std.types.size.usize;
 use std.types.string.str;
+use std.types.string.str_len;
 use std.types.view;
 
 val MAGIC: u32 = 1296253268;
@@ -129,7 +130,7 @@ fun reserve(builder: *Builder, length: usize) usize {
 
 # the decoded text of a json string, stored in the block
 fun put_string(builder: *Builder, value: *json_value.Value) Ref {
-    if (value == nil || value.kind != json_value.STRING) {
+    if (value == nil || json_value.value_kind(value) != json_value.STRING) {
         builder.ok = false;
         ret empty_ref();
     }
@@ -150,15 +151,15 @@ fun put_string(builder: *Builder, value: *json_value.Value) Ref {
 }
 
 fun field(value: *json_value.Value, name: str) *json_value.Value {
-    if (value == nil || value.kind != json_value.OBJECT) { ret nil; }
-    val found: opt[*json_value.Value] = json_value.value_find(value, name);
+    if (value == nil || json_value.value_kind(value) != json_value.OBJECT) { ret nil; }
+    val found: opt[*json_value.Value] = json_value.value_find(value, name, str_len(name));
     if (sel found.none) { ret nil; }
     ret found.some;
 }
 
 fun number(value: *json_value.Value, output: *i64) bool {
-    if (value == nil || value.kind != json_value.NUMBER || value.is_float != 0) { ret false; }
-    @output = value.num_val;
+    if (value == nil || json_value.value_kind(value) != json_value.NUMBER || json_value.value_is_float(value)) { ret false; }
+    @output = json_value.value_number(value);
     ret true;
 }
 
@@ -172,7 +173,7 @@ fun timestamp(data: *u8, value: Ref, output: *i64) bool {
 fun fill_github(builder: *Builder, item: *Entry, value: *json_value.Value) {
     item.github      = false;
     item.has_release = false;
-    if (value == nil || value.kind == json_value.NULL) { ret; }
+    if (value == nil || json_value.value_kind(value) == json_value.NULL) { ret; }
     item.github      = true;
     item.repo        = put_string(builder, field(value, "repo"));
     item.pushed_text = put_string(builder, field(value, "pushed"));
@@ -182,9 +183,9 @@ fun fill_github(builder: *Builder, item: *Entry, value: *json_value.Value) {
         ret;
     }
     val license: *json_value.Value = field(value, "license");
-    if (license != nil && license.kind != json_value.NULL) { item.license = put_string(builder, license); }
+    if (license != nil && json_value.value_kind(license) != json_value.NULL) { item.license = put_string(builder, license); }
     val release: *json_value.Value = field(value, "release");
-    if (release != nil && release.kind != json_value.NULL) {
+    if (release != nil && json_value.value_kind(release) != json_value.NULL) {
         item.has_release = true;
         item.release     = put_string(builder, field(release, "tag"));
         val published: Ref = put_string(builder, field(release, "published"));
@@ -218,35 +219,35 @@ pub fun build(doc: view.View, output: *u8, capacity: usize, arena: *A.Allocator)
     val categories: *json_value.Value = field(?root, "categories");
     val entries:    *json_value.Value = field(?root, "entries");
     val generated:  *json_value.Value = field(?root, "generated");
-    if (categories == nil || categories.kind != json_value.ARRAY || entries == nil
-        || entries.kind != json_value.ARRAY || generated == nil || generated.kind != json_value.STRING) {
+    if (categories == nil || json_value.value_kind(categories) != json_value.ARRAY || entries == nil
+        || json_value.value_kind(entries) != json_value.ARRAY || generated == nil || json_value.value_kind(generated) != json_value.STRING) {
         ret 0;
     }
-    val category_bytes: usize   = categories.count * $size_of(Category);
+    val category_bytes: usize   = json_value.value_count(categories) * $size_of(Category);
     val entry_at:       usize   = align8(align8($size_of(Header)) + category_bytes);
     var builder:        Builder = Builder{base: output, capacity: capacity,
-        at: align8(entry_at + entries.count * $size_of(Entry)), ok: true};
+        at: align8(entry_at + json_value.value_count(entries) * $size_of(Entry)), ok: true};
     if (output == nil || builder.at > capacity) { ret 0; }
     val head: *Header = output::*Header;
     head.magic      = MAGIC;
-    head.categories = categories.count::u32;
-    head.entries    = entries.count::u32;
+    head.categories = json_value.value_count(categories)::u32;
+    head.entries    = json_value.value_count(entries)::u32;
     head.documented = 0;
     val stamp: Ref = put_string(?builder, generated);
     if (!builder.ok || !timestamp(output, stamp, ?head.generated)) { ret 0; }
 
     var i: usize = 0;
-    for (i < categories.count) {
+    for (i < json_value.value_count(categories)) {
         val item:  *Category         = category(output, i);
-        val value: *json_value.Value = ?categories.children[i];
+        val value: *json_value.Value = child(categories, i);
         item.id    = put_string(?builder, field(value, "id"));
         item.title = put_string(?builder, field(value, "title"));
         i          = i + 1;
     }
     i = 0;
-    for (i < entries.count && builder.ok) {
+    for (i < json_value.value_count(entries) && builder.ok) {
         val item:  *Entry            = entry(output, i);
-        val value: *json_value.Value = ?entries.children[i];
+        val value: *json_value.Value = child(entries, i);
         item.id          = put_string(?builder, field(value, "id"));
         item.name        = put_string(?builder, field(value, "name"));
         item.url         = put_string(?builder, field(value, "url"));
@@ -261,12 +262,12 @@ pub fun build(doc: view.View, output: *u8, capacity: usize, arena: *A.Allocator)
         item.pushed      = 0;
         item.released    = 0;
         val official: *json_value.Value = field(value, "official");
-        item.official = official != nil && official.kind == json_value.BOOL && official.bool_val != 0;
+        item.official = official != nil && json_value.value_kind(official) == json_value.BOOL && json_value.value_bool(official);
         val archived: *json_value.Value = field(value, "archived");
-        item.archived = archived != nil && archived.kind == json_value.BOOL && archived.bool_val != 0;
+        item.archived = archived != nil && json_value.value_kind(archived) == json_value.BOOL && json_value.value_bool(archived);
         fill_github(?builder, item, field(value, "github"));
         if (builder.ok) {
-            item.index = category_index(output, categories.count, item.category);
+            item.index = category_index(output, json_value.value_count(categories), item.category);
             if (item.github) { head.documented = head.documented + 1; }
         }
         i = i + 1;
@@ -281,4 +282,11 @@ pub fun build(doc: view.View, output: *u8, capacity: usize, arena: *A.Allocator)
     }
     head.document = Ref{off: copied::u32, len: doc.len::u32};
     ret builder.at;
+}
+
+# the element or member value at i, which the caller keeps below the count
+fun child(value: *json_value.Value, i: usize) *json_value.Value {
+    val got: opt[*json_value.Value] = json_value.value_get(value, i);
+    if (sel got.none) { ret nil; }
+    ret got.some;
 }

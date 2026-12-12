@@ -34,6 +34,7 @@ use std.types.option.opt;
 use std.types.result.res;
 use std.types.size.usize;
 use std.types.string.str;
+use std.types.string.str_len;
 use std.types.view;
 
 val TIMEOUT_NS: u64 = 300000000000;
@@ -335,14 +336,14 @@ fun parse_body(refresher: *Refresher, output: *json_value.Value) bool {
 }
 
 fun find(value: *json_value.Value, name: str) *json_value.Value {
-    if (value == nil || value.kind != json_value.OBJECT) { ret nil; }
-    val found: opt[*json_value.Value] = json_value.value_find(value, name);
+    if (value == nil || json_value.value_kind(value) != json_value.OBJECT) { ret nil; }
+    val found: opt[*json_value.Value] = json_value.value_find(value, name, str_len(name));
     if (sel found.none) { ret nil; }
     ret found.some;
 }
 
 fun raw(value: *json_value.Value) view.View {
-    ret view.view(value.str_val::*char, value.str_len);
+    ret string_view(value);
 }
 
 # the release github answered as mach's latest: its vX.Y.Z tag into `version`
@@ -438,14 +439,14 @@ fun markdown_name(name: view.View) bool {
 
 # the markdown files of github's directory listing
 fun gather(refresher: *Refresher, listing: *json_value.Value) bool {
-    if (listing.kind != json_value.ARRAY) { ret false; }
+    if (json_value.value_kind(listing) != json_value.ARRAY) { ret false; }
     refresher.file_len = 0;
     var i: usize = 0;
-    for (i < listing.count) {
-        val entry: *json_value.Value = ?listing.children[i];
+    for (i < json_value.value_count(listing)) {
+        val entry: *json_value.Value = child(listing, i);
         val kind:  *json_value.Value = find(entry, "type");
         val name:  *json_value.Value = find(entry, "name");
-        if (kind != nil && kind.kind == json_value.STRING && name != nil && name.kind == json_value.STRING
+        if (kind != nil && json_value.value_kind(kind) == json_value.STRING && name != nil && json_value.value_kind(name) == json_value.STRING
             && text.same(raw(kind), text.text("file")) && markdown_name(raw(name))) {
             if (refresher.file_len == MAX_FILES) { ret false; }
             val source: *Source = ?refresher.files[refresher.file_len];
@@ -673,4 +674,18 @@ fun step(state: ptr, run: *hedge_task.Run) service.Step {
     if (refresher.phase == PHASE_NEXT)     { ret next_file(refresher, run); }
     if (refresher.phase == PHASE_FETCHING) { ret take_file(refresher, run); }
     ret finish_run(refresher, run);
+}
+
+# the element or member value at i, which the caller keeps below the count
+fun child(value: *json_value.Value, i: usize) *json_value.Value {
+    val got: opt[*json_value.Value] = json_value.value_get(value, i);
+    if (sel got.none) { ret nil; }
+    ret got.some;
+}
+
+# a string value's raw bytes
+fun string_view(value: *json_value.Value) view.View {
+    var n: usize = 0;
+    val p: *u8   = json_value.value_string(value, ?n);
+    ret view.view(p::*char, n);
 }

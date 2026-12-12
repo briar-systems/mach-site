@@ -31,6 +31,7 @@ use std.types.option.opt;
 use std.types.result.res;
 use std.types.size.usize;
 use std.types.string.str;
+use std.types.string.str_len;
 use std.types.view;
 
 # a signed storage url runs near a kilobyte
@@ -310,15 +311,15 @@ pub fun failed(client: *Client, reason: str, cause: u64) service.Step {
 }
 
 fun find(value: *json_value.Value, name: str) *json_value.Value {
-    if (value == nil || value.kind != json_value.OBJECT) { ret nil; }
-    val found: opt[*json_value.Value] = json_value.value_find(value, name);
+    if (value == nil || json_value.value_kind(value) != json_value.OBJECT) { ret nil; }
+    val found: opt[*json_value.Value] = json_value.value_find(value, name, str_len(name));
     if (sel found.none) { ret nil; }
     ret found.some;
 }
 
 fun raw(value: *json_value.Value) view.View {
-    if (value == nil || value.kind != json_value.STRING) { ret view.view(nil, 0); }
-    ret view.view(value.str_val::*char, value.str_len);
+    if (value == nil || json_value.value_kind(value) != json_value.STRING) { ret view.view(nil, 0); }
+    ret string_view(value);
 }
 
 # the release of an answered latest-release request into `output`, with the
@@ -335,10 +336,10 @@ pub fun take_release(client: *Client, heap: *A.Allocator, asset: str, output: *R
     output.page_len  = copy_into(?output.page[0], URL_BYTES, raw(find(?root, "html_url")));
     output.asset_len = 0;
     val assets: *json_value.Value = find(?root, "assets");
-    if (assets != nil && assets.kind == json_value.ARRAY) {
+    if (assets != nil && json_value.value_kind(assets) == json_value.ARRAY) {
         var i: usize = 0;
-        for (i < assets.count) {
-            val item: *json_value.Value = ?assets.children[i];
+        for (i < json_value.value_count(assets)) {
+            val item: *json_value.Value = child(assets, i);
             if (text.same(raw(find(item, "name")), text.text(asset))) {
                 output.asset_len = copy_into(?output.asset[0], URL_BYTES,
                     raw(find(item, "browser_download_url")));
@@ -363,4 +364,18 @@ pub fun page(release: *Release) view.View {
 
 pub fun asset(release: *Release) view.View {
     ret stored(?release.asset[0], release.asset_len);
+}
+
+# the element or member value at i, which the caller keeps below the count
+fun child(value: *json_value.Value, i: usize) *json_value.Value {
+    val got: opt[*json_value.Value] = json_value.value_get(value, i);
+    if (sel got.none) { ret nil; }
+    ret got.some;
+}
+
+# a string value's raw bytes
+fun string_view(value: *json_value.Value) view.View {
+    var n: usize = 0;
+    val p: *u8   = json_value.value_string(value, ?n);
+    ret view.view(p::*char, n);
 }
