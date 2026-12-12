@@ -547,43 +547,27 @@ $or {
                     </div>
                 </section>
 
-                <section class="section section-rule wrap" id="start" aria-labelledby="self-title">
+                <section class="section section-rule wrap" id="start" aria-labelledby="start-title">
+                    <div class="section-head">
+                        <p class="label">start</p>
+                        <h2 id="start-title">Getting started</h2>
+                    </div>
                     <div class="split split-even">
-                        <div class="proof-col">
-                            <div class="section-head">
-                                <p class="label">compiler</p>
-                                <h2 id="self-title">Self-hosted compiler</h2>
-                                <p class="prose">
-                                    The compiler, code generators and linker are written in Mach with no
-                                    external dependencies. Each release verifies a three-stage bootstrap
-                                    fixpoint where stages two and three match byte for byte, and publishes
-                                    benchmark results alongside C, Rust, Go and Zig.
-                                </p>
-                            </div>
-                            <div class="bootstrap">
-                                <ol class="stages">
-                                    <li><b>mach</b><span>release</span></li>
-                                    <li><b>stage 1</b></li>
-                                    <li class="is-hot"><b>stage 2</b></li>
-                                    <li class="is-hot"><b>stage 3</b></li>
-                                </ol>
-                                <p class="fixpoint">stage 2 ≡ stage 3 · fixpoint</p>
-                            </div>
-                            <div class="showcase-links">
-                                <a href="performance/" class="more">view benchmarks <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
-                                <a href="ecosystem/" class="more more-muted">explore ecosystem</a>
-                            </div>
-                        </div>
-
-                        <div class="start-col">
-                            <div class="section-head">
-                                <p class="label">start</p>
-                                <h2 id="start-title">Getting started</h2>
-                            </div>
-                            <div class="start-cmds">
+                        <ol class="start-steps">
+                            <li>
+                                <p><b>Create a project.</b> <code>mach init</code> writes a manifest with six targets and fetches the standard library.</p>
                                 <div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach init hello &amp;&amp; cd hello</code></div>
+                            </li>
+                            <li>
+                                <p><b>Run it.</b> Builds the default profile for this machine and runs the result.</p>
                                 <div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach run .</code></div>
-                            </div>
+                            </li>
+                            <li>
+                                <p><b>Build for another platform.</b> Every target ships in the one binary, with no SDK or cross toolchain to install.</p>
+                                <div class="cmd cmd-static"><span class="prompt">&gt;</span><code>mach build . -p release -t windows-x86_64</code></div>
+                            </li>
+                        </ol>
+                        <div class="start-code">
                             <div class="panel">
                                 <div class="panel-head">hello/src/bin/main.mach</div>
 <pre class="code"><code data-mach>use std.print;
@@ -595,13 +579,14 @@ fun main(argc: i64, argv: **u8) i64 {
     ret 0;
 }</code></pre>
                             </div>
-                            <p class="note">
-                                Next: read the <a href="docs/">documentation</a>, open the
-                                <a href="playground/">playground</a>, or browse libraries in the
-                                <a href="ecosystem/">ecosystem</a>.
-                            </p>
                         </div>
                     </div>
+                    <nav class="start-next" aria-label="Next steps">
+                        <a href="docs/"><b>docs</b><span>the guide and language reference</span></a>
+                        <a href="playground/"><b>playground</b><span>build for any target in the browser</span></a>
+                        <a href="ecosystem/"><b>ecosystem</b><span>libraries, tools and projects</span></a>
+                        <a href="performance/"><b>performance</b><span>benchmarks against C, Rust, Zig and Go</span></a>
+                    </nav>
                 </section>
             </main>
 
