@@ -170,18 +170,18 @@ jobs:
           built=$(node -p 'require("./out/image-built.json").release')
           toml=out/stub.toml
           railway=
+          secrets="-e GITHUB_TOKEN=test-token -e ECOSYSTEM_WEBHOOK_SECRET=test-secret -e RAILWAY_REDEPLOY_TOKEN=test-railway"
           # the first argument, when given, is the snapshot path the volume keeps
           serve() {
             docker run -d --network host -e LISTEN=127.0.0.1:8080 \
-              -e GITHUB_TOKEN=test-token -e ECOSYSTEM_WEBHOOK_SECRET=test-secret \
-              -e RAILWAY_REDEPLOY_TOKEN=test-railway $railway \
+              $secrets $railway \
               ${1:+-e ECOSYSTEM_SNAPSHOT_PATH="$1"} \
               -v "$PWD/$toml:/srv/site/stub.toml:ro" -v "$PWD/out/volume:/data" \
               site /srv/site/stub.toml
           }
           up() {
             for i in $(seq 1 50); do
-              if curl -sf -o /dev/null http://127.0.0.1:8080/healthz; then return 0; fi
+              if curl -sf -o /dev/null http://127.0.0.1:${1:-8080}/healthz; then return 0; fi
               sleep 0.2
             done
             return 1
@@ -217,6 +217,35 @@ jobs:
             test "$(curl -s -o /dev/null -w '%{http_code} %header{retry-after}' http://127.0.0.1:8080/$f)" = "503 60"
           done
           stop "$cid"
+          # every optional input absent, as on a checkout: no LISTEN, so the
+          # default loopback address, no secrets, no build stamp and no llms
+          # templates, with github unreachable and every period a second. the
+          # server starts, serves what it can and logs each absence once
+          sed -e 's|^built = .*|built = "absent/built.json"|' \
+              -e 's|^templates = .*|templates = "absent/llms"|' out/railway.toml > out/absent.toml
+          cid=$(docker run -d --network host -e LISTEN= \
+            -v "$PWD/out/absent.toml:/srv/site/absent.toml:ro" site /srv/site/absent.toml)
+          up 8000
+          test "$(curl -sS http://127.0.0.1:8000/healthz)" = "$(printf 'ok\ncatalog_generated none\nllms_version none\nperformance_version none\nmach_version none')"
+          for p in / /ecosystem/ /performance/; do
+            test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000$p)" = 200
+          done
+          for f in llms.txt llms-full.txt; do
+            test "$(curl -s -o /dev/null -w '%{http_code} %header{retry-after}' http://127.0.0.1:8000/$f)" = "503 60"
+          done
+          # a request signed with the secret production holds is not taken
+          body='{"ref":"refs/heads/main"}'
+          sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac test-secret | sed 's/^.* //')
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "x-hub-signature-256: sha256=$sig" \
+            -H 'content-type: application/json' --data "$body" http://127.0.0.1:8000/hooks/ecosystem)" = 404
+          sleep 3
+          docker logs "$cid" > out/absent.log 2>&1
+          grep -q '^site: no build stamp, so a new mach release is not rebuilt for$' out/absent.log
+          test "$(grep -c '^site: no llms templates at absent/llms' out/absent.log)" = 1
+          for name in catalog performance; do
+            test "$(grep -c "^site: no github token is granted, so the $name refresh reads github without one$" out/absent.log)" = 1
+          done
+          stop "$cid"
           # with github's stub up from the start, the first refresh serves
           # mach's latest release. started as railway starts it, the server
           # asks railway's stub for nothing while that release was out before
@@ -239,6 +268,21 @@ jobs:
           SITE_URL=http://127.0.0.1:8080 RAILWAY_STUB=http://127.0.0.1:18213 \
             GITHUB_STUB=http://127.0.0.1:18212 STUB_TOKEN=test-token BUILT=6.9.0 \
             SERVICE=svc-1 ENVIRONMENT=env-1 node --test test/deploy.test.js
+          stop "$cid"
+          # without the railway token, a release published after the build is
+          # served and no rebuild is asked for, which is logged once
+          secrets="-e GITHUB_TOKEN=test-token -e ECOSYSTEM_WEBHOOK_SECRET=test-secret"
+          cid=$(serve)
+          up
+          curl -fsS -X POST -H 'authorization: bearer test-token' http://127.0.0.1:18212/mach/releases/v6.12.0
+          for i in $(seq 1 75); do
+            if curl -fsS http://127.0.0.1:8080/healthz | grep -q '^llms_version 6\.12\.0$'; then break; fi
+            sleep 0.2
+          done
+          curl -fsS http://127.0.0.1:8080/healthz | grep -q '^llms_version 6\.12\.0$'
+          sleep 3.5
+          test "$(curl -fsS http://127.0.0.1:18213/calls | node -p 'JSON.parse(require("fs").readFileSync(0)).length')" = 1
+          test "$(docker logs "$cid" 2>&1 | grep -c '^site: no railway token is granted, so a new mach release is not rebuilt for$')" = 1
           stop "$cid"
           kill "$stub" "$rail"
 

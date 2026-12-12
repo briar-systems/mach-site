@@ -28,11 +28,11 @@ drain_ms = 10000
 linger_ms = 2000
 stop_ms = 5000
 
-# the platform assigns the port, so the address comes from the environment,
-# for example LISTEN=0.0.0.0:8080
+# the platform names the address in the environment, as LISTEN=0.0.0.0:8080.
+# a run without it, as on a checkout, serves on the loopback alone
 [[listener]]
 name = "public"
-address = "${ENV:LISTEN}"
+address = "${ENV:LISTEN:-127.0.0.1:8000}"
 transport = "tcp"
 protocols = ["http/1.1"]
 backlog = 512
@@ -67,20 +67,25 @@ media_types = { ps1 = "text/plain; charset=utf-8" }
 kind = "application"
 application = "site"
 
-# every secret comes from the environment, and a process without one of them
-# refuses to start
+# every secret comes from the environment, and each is optional: a process
+# without one serves without what it is for. with no github token the
+# refreshes read github anonymously, with no webhook secret the webhook answers
+# 404, and with no railway token no rebuild is asked for
 [secret.github-token]
 provider = "env"
 key = "GITHUB_TOKEN"
+optional = true
 
 [secret.ecosystem-webhook]
 provider = "env"
 key = "ECOSYSTEM_WEBHOOK_SECRET"
+optional = true
 
 # a railway project token, which may deploy the one environment it is for
 [secret.railway-token]
 provider = "env"
 key = "RAILWAY_REDEPLOY_TOKEN"
+optional = true
 
 [application.site.secrets]
 github = "github-token"
@@ -93,13 +98,14 @@ railway = "railway-token"
 entries_url = "https://raw.githubusercontent.com/briar-systems/mach-ecosystem/main/entries.json"
 graphql_url = "https://api.github.com/graphql"
 
-# where llms.txt and llms-full.txt come from: the templates the image builds
-# from public/docs/ (.github/scripts/build-llms.js), relative to the working
-# directory, completed with mach's doc/language at its latest release. that
-# release is read once a period, so one shows up within a period of being
-# published
+# where llms.txt and llms-full.txt come from: the templates
+# .github/scripts/build-llms.js builds from mach's guide, relative to the
+# working directory, completed with mach's doc/language at its latest release.
+# the image builds them, and on a checkout .github/scripts/generate.sh does.
+# without them both files answer 503. that release is read once a period, so
+# one shows up within a period of being published
 [application.site.settings.llms]
-templates = "llms"
+templates = "out/llms"
 period_seconds = 900
 api_url = "https://api.github.com/repos/briar-systems/mach"
 raw_url = "https://raw.githubusercontent.com/briar-systems/mach"
@@ -116,7 +122,8 @@ period_seconds = 900
 # one the image was built on: railway's api, and the file the image's build
 # writes, naming that release and when the build read it. railway names the
 # service and the environment in RAILWAY_SERVICE_ID and RAILWAY_ENVIRONMENT_ID,
-# and off the platform, where both are unset, nothing is asked
+# and off the platform, where both are unset, or without the file, as on a
+# checkout, nothing is asked
 [application.site.settings.deploy]
 api_url = "https://backboard.railway.com/graphql/v2"
 built = "built.json"

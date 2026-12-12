@@ -75,7 +75,7 @@ WORKDIR /srv/site
 COPY --from=build /src/out/linux-x86_64/release/bin/site ./site
 COPY --from=build /src/hedge.toml ./hedge.toml
 COPY --from=static /src/public ./public
-COPY --from=generate /out/ ./llms/
+COPY --from=generate /out/ ./out/llms/
 # the release the image was built on and when its build read it, which the
 # server compares mach's latest release with
 COPY --from=build /opt/built.json ./built.json

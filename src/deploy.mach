@@ -15,7 +15,9 @@
 # a rebuild is asked for once per release. a request that fails is logged and
 # made again on the next run, and one railway accepted is not repeated, so a
 # build that fails leaves the old deployment serving and asks no more. off the
-# platform, where railway's variables name no service, nothing is asked.
+# platform, where railway's variables name no service, nothing is asked, and
+# nothing is asked either where the build's stamp is absent, as on a checkout,
+# or where no railway token is granted.
 
 use crypto.contracts;
 use hedge.outbound;
@@ -60,8 +62,10 @@ val QUERY: str = "mutation($s:String!,$e:String!){serviceInstanceDeployV2(servic
 val FIELD: str = "serviceInstanceDeployV2";
 
 pub rec Deployer {
-    # set once at start. off the platform nothing is asked for
-    enabled:     bool;
+    # set once at start. off the platform, or with no stamp, nothing is asked for
+    enabled: bool;
+    # whether the absence of the railway token was logged
+    tokenless:   bool;
     api_url:     [URL_BYTES]u8;
     api_url_len: usize;
     body:        [BODY_BYTES]u8;
@@ -216,16 +220,31 @@ fun put_body(deployer: *Deployer, settings: Settings) bool {
     ret true;
 }
 
-# reads what the image was built on and prepares the request
+# whether the file at `at` exists, so a stamp that is absent is told from one
+# that cannot be read
+fun stamped(at: view.View) bool {
+    var path: [URL_BYTES]u8;
+    if (copy(?path[0], URL_BYTES, at) == 0) { ret false; }
+    val opened: res[filesystem.File, io_error.Error] = filesystem.open((?path[0])::str);
+    if (sel opened.err) { ret opened.err.kind != io_error.NOT_FOUND; }
+    var file: filesystem.File = opened.ok;
+    filesystem.close(?file);
+    ret true;
+}
+
+# reads what the image was built on and prepares the request. with no stamp,
+# as on a checkout, the deployer is disabled and the release it reports is empty
 # ---
 # deployer: storage, live and in place until the process has stopped
 # settings: where a rebuild is asked for and what the image holds
-# secrets:  the application's secrets, which grant `railway`
-# ret:      false when the release the image was built on cannot be read, or
-#           the platform names a service this module cannot ask for
+# secrets:  the application's secrets, which grant `railway` when one is set
+# ret:      false when a stamp that exists cannot be read, or the platform
+#           names a service this module cannot ask for
 pub fun start(deployer: *Deployer, settings: Settings, secrets: laurel_secret.Source) bool {
     if (deployer == nil) { ret false; }
     deployer.enabled    = false;
+    deployer.tokenless  = false;
+    deployer.built_len  = 0;
     deployer.passed_len = 0;
     deployer.asked_len  = 0;
     deployer.said_len   = 0;
@@ -233,6 +252,10 @@ pub fun start(deployer: *Deployer, settings: Settings, secrets: laurel_secret.So
     val made: err[A.Error] = fixed.make(?deployer.heap, ?deployer.heap_state,
         ?deployer.arena[0], ARENA_BYTES);
     if (sel made.err) { ret false; }
+    if (!stamped(settings.built)) {
+        print.println("site: no build stamp, so a new mach release is not rebuilt for");
+        ret true;
+    }
     if (!load_built(deployer, settings.built)) {
         print.eprintln("site: the mach release the image was built on could not be read");
         ret false;
@@ -278,6 +301,7 @@ fun after_build(deployer: *Deployer, published: view.View) bool {
 # ret:       whether to ask railway for a rebuild now
 pub fun look(deployer: *Deployer, release: view.View, published: view.View) bool {
     if (deployer == nil || !deployer.enabled) { ret false; }
+    if (!granted(deployer))                   { ret false; }
     var parts: [3]u64;
     if (!semver.parse(release, ?parts[0]) || !moment(published)) { ret false; }
     if (!semver.newer(?parts[0], ?deployer.built[0]))            { ret false; }
@@ -291,6 +315,26 @@ pub fun look(deployer: *Deployer, release: view.View, published: view.View) bool
         ret false;
     }
     ret !text.same(release, view.view((?deployer.asked[0])::*char, deployer.asked_len));
+}
+
+fun any_token(ctx: ptr, secret: contracts.SecretBytes) bool {
+    ret true;
+}
+
+# whether the railway token is granted, logged once when it is not. a reload
+# that grants it turns the rebuilds on
+fun granted(deployer: *Deployer) bool {
+    val status: laurel_secret.Status = laurel_secret.borrow(deployer.secrets,
+        text.text("railway"), any_token, nil);
+    if (status == laurel_secret.BORROW_MISSING) {
+        if (!deployer.tokenless) {
+            deployer.tokenless = true;
+            print.println("site: no railway token is granted, so a new mach release is not rebuilt for");
+        }
+        ret false;
+    }
+    deployer.tokenless = false;
+    ret true;
 }
 
 fun use_token(ctx: ptr, secret: contracts.SecretBytes) bool {
@@ -386,7 +430,10 @@ test id__only_what_is_safe_in_the_request {
 }
 
 fun watching(deployer: *Deployer, built: str, at: str) {
-    deployer.enabled    = true;
+    deployer.enabled = true;
+    # a source that names no resolver, so the token is never found missing
+    deployer.secrets    = laurel_secret.Source{slot: 4294967295, generation: 0};
+    deployer.tokenless  = false;
     deployer.passed_len = 0;
     deployer.asked_len  = 0;
     semver.parse(text.text(built), ?deployer.built[0]);

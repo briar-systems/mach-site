@@ -213,12 +213,7 @@ pub fun report(refresher: *Refresher, output: *hedge_task.Report) bool {
 fun load(directory: view.View, name: str, output: *u8, capacity: usize, length: *usize)
     bool {
     var path: [URL_BYTES]u8;
-    var b:    text.Buf = text.buf(?path[0], URL_BYTES - 1);
-    text.put(?b, directory);
-    text.put_byte(?b, '/');
-    text.put_str(?b, name);
-    if (!text.fits(?b)) { ret false; }
-    path[b.len] = 0;
+    if (!template_path(directory, name, ?path[0])) { ret false; }
     val opened: res[filesystem.File, io_error.Error] = filesystem.open((?path[0])::str);
     if (sel opened.err) {
         print.eprint("site: no llms template at ");
@@ -248,14 +243,39 @@ fun load(directory: view.View, name: str, output: *u8, capacity: usize, length: 
     ret true;
 }
 
+# the path of one template into `path`, NUL-terminated
+fun template_path(directory: view.View, name: str, path: *u8) bool {
+    var b: text.Buf = text.buf(path, URL_BYTES - 1);
+    text.put(?b, directory);
+    text.put_byte(?b, '/');
+    text.put_str(?b, name);
+    if (!text.fits(?b)) { ret false; }
+    path[b.len] = 0;
+    ret true;
+}
+
+# whether a template is absent, as opposed to present or unreadable
+fun absent(directory: view.View, name: str) bool {
+    var path: [URL_BYTES]u8;
+    if (!template_path(directory, name, ?path[0])) { ret false; }
+    val opened: res[filesystem.File, io_error.Error] = filesystem.open((?path[0])::str);
+    if (sel opened.err) { ret opened.err.kind == io_error.NOT_FOUND; }
+    var file: filesystem.File = opened.ok;
+    filesystem.close(?file);
+    ret false;
+}
+
 # reads both templates, registers the refresh task with the facility and asks
-# for its first run
+# for its first run. with neither template present, as on a checkout that has
+# not generated them, nothing is registered, which is logged once, and both
+# files answer as they do before a first refresh
 # ---
 # refresher: storage, live and in place until the process has stopped
 # facility:  the task facility the process hands hedge
 # settings:  where the templates are and where mach is read from
 # secrets:   the application's secrets, which grant `github`
-# ret:       whether the task was registered
+# ret:       false when the settings are invalid, a template that is present
+#            cannot be read, or the task could not be registered
 pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Settings,
     secrets: laurel_secret.Source) bool {
     if (refresher == nil || facility == nil || refresher.registered) { ret false; }
@@ -263,6 +283,15 @@ pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Sett
     refresher.raw_url_len = copy_setting(?refresher.raw_url[0], URL_BYTES, settings.raw_url);
     if (refresher.api_url_len == 0 || refresher.raw_url_len == 0)        { ret false; }
     if (settings.period_seconds == 0 || settings.period_seconds > 86400) { ret false; }
+    refresher.deployer = settings.deployer;
+    if (absent(settings.templates, SHORT_NAME) && absent(settings.templates, FULL_NAME)) {
+        var path: [URL_BYTES]u8;
+        copy_setting(?path[0], URL_BYTES, settings.templates);
+        print.eprint("site: no llms templates at ");
+        print.eprint((?path[0])::str);
+        print.eprintln(", so llms.txt and llms-full.txt are unavailable");
+        ret true;
+    }
     if (!load(settings.templates, SHORT_NAME, ?refresher.short[0], SHORT_BYTES,
         ?refresher.short_len)
         || !load(settings.templates, FULL_NAME, ?refresher.full[0], FULL_BYTES,
