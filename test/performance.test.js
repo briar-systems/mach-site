@@ -28,7 +28,6 @@ const RELEASE = "v0.6.1";
 const MACOS = "macos-15 clang baseline";
 const GCC = "ubuntu-latest gcc baseline";
 const MACOS_TARGET = "darwin-aarch64";
-const LINUX_TARGET = "linux-x86_64";
 
 function get(urlPath) {
   return new Promise((resolve, reject) => {
@@ -77,8 +76,6 @@ test("the bare path redirects to the page with its query", SERVER, async () => {
 test("the interleaved fixture holds the same records with the runs interleaved", () => {
   const key = (r) => JSON.stringify(r);
   assert.deepEqual(INTERLEAVED.records.map(key).sort(), RESULTS.records.map(key).sort());
-  // a run gains a column after another run's records began, which a reader
-  // taking the records in order could not place contiguously
   const seen = new Set();
   let late = false;
   for (let i = 1; i < INTERLEAVED.records.length; i++) {
@@ -90,88 +87,74 @@ test("the interleaved fixture holds the same records with the runs interleaved",
   assert.ok(late, "no run gains a column after another run's records");
 });
 
-// the comparisons the page should draw from a document, worked out here apart
-// from the server: mach's time over each language's within one run, the run
-// and variant on a target being the ones where the language does best against
-// mach over the workload tier at the baseline level
+// independent model of the redesigned page: every language in every run
+// normalized to that run's reference column (lower is faster)
 function model(doc) {
   const records = doc.records;
   const subject = records.find((r) => r.role === "subject").lang;
   const reference = records.find((r) => r.reference).lang;
   const titles = new Map(records.map((r) => [r.lang, r.title]));
-  // the languages after the reference's in the order the runs hold them, each
-  // run in the order the records first name it
   const runs = [...new Set(records.map((r) => r.run))];
   const byRun = [...records].sort((a, b) => runs.indexOf(a.run) - runs.indexOf(b.run));
-  const langs = [reference, ...new Set(byRun.map((r) => r.lang).filter((l) => l !== reference && l !== subject))];
-  const targets = [...new Set(records.map((r) => r.target))];
+  const langs = [
+    reference,
+    subject,
+    ...new Set(byRun.map((r) => r.lang).filter((l) => l !== reference && l !== subject)),
+  ];
   const times = new Map(records.map((r) => [`${r.run}|${r.lang}|${r.variant}|${r.kernel}`, r.absent ? null : r.ns]));
   const columns = [...new Set(records.map((r) => `${r.run}|${r.lang}|${r.variant}`))].map((c) => c.split("|"));
   const kernels = [...new Map(records.map((r) => [r.kernel, r])).values()];
-  const mine = (run) => columns.find(([r, l]) => r === run && l === subject);
-  function mean(run, other, admits) {
-    const own = mine(run);
-    const logs = kernels.filter(admits).map((k) => [times.get(`${own.join("|")}|${k.kernel}`), times.get(`${other.join("|")}|${k.kernel}`)])
-      .filter(([a, b]) => a && b).map(([a, b]) => Math.log(a / b));
+  const refCol = (run) => {
+    const rec = records.find((r) => r.run === run && r.reference);
+    return [rec.run, rec.lang, rec.variant];
+  };
+  function mean(col, base, admits) {
+    const logs = kernels
+      .filter(admits)
+      .map((k) => [times.get(`${col.join("|")}|${k.kernel}`), times.get(`${base.join("|")}|${k.kernel}`)])
+      .filter(([a, b]) => a && b)
+      .map(([a, b]) => Math.log(a / b));
     return logs.length ? Math.exp(logs.reduce((x, y) => x + y, 0) / logs.length) : null;
   }
-  const runOf = new Map(records.map((r) => [r.run, r]));
-  function pair(target, lang) {
-    let best = null;
-    for (const col of columns) {
-      const run = runOf.get(col[0]);
-      if (col[1] !== lang || run.target !== target || run.level !== "baseline" || !mine(col[0])) { continue; }
-      const value = mean(col[0], col, (k) => k.tier === "workload");
-      if (value !== null && (best === null || value > best.value)) { best = { value, run: col[0], column: col }; }
-    }
-    return best;
-  }
-  const cells = new Map();
-  for (const t of targets) { for (const l of langs) { cells.set(`${t}|${l}`, pair(t, l)); } }
-  const overall = new Map(langs.map((l) => {
-    const found = targets.map((t) => cells.get(`${t}|${l}`)).filter(Boolean);
-    return [l, { value: Math.exp(found.reduce((x, p) => x + Math.log(p.value), 0) / found.length), targets: found.length }];
-  }));
-  return { subject, langs, titles, targets, cells, overall, times, mine };
+  return { subject, reference, langs, titles, runs, columns, kernels, times, refCol, mean };
 }
 
-const speed = (ratio) => Math.abs(Math.log(ratio)) < 0.005 ? "even" : ratio < 1 ? `${(1 / ratio).toFixed(2)}x faster` : `${ratio.toFixed(2)}x slower`;
-const PLAIN = { [MACOS_TARGET]: "macOS Arm64", [LINUX_TARGET]: "Linux x86-64" };
-
-// the overview's row for every language, and every target's cell
-function checkComparisons(page, doc) {
+function checkOverview(page, doc) {
   const m = model(doc);
-  assert.match(page, /<h1 id="perf-title">How fast is mach\?<\/h1>/);
+  assert.match(page, /<h1 id="perf-title" class="visually-hidden">Performance<\/h1>/);
+  // embedded json parses cleanly and holds every run
+  const jsonMatch = page.match(/<script type="application\/json" id="perf-data">(.*?)<\/script>/);
+  assert.ok(jsonMatch, "embedded perf-data json");
+  const payload = JSON.parse(jsonMatch[1]);
+  assert.equal(payload.runs.length, m.runs.length);
+  assert.equal(payload.kernels.length, m.kernels.length);
+  // language columns appear in reference, subject, peers order
   let at = 0;
   for (const lang of m.langs) {
-    const whole = m.overall.get(lang);
-    const [figure, word] = speed(whole.value).split(" ");
-    const row = `<span class="perf-lang">${m.titles.get(lang)}</span><span class="perf-sub">on ${whole.targets}`;
-    const found = page.indexOf(row);
-    assert.ok(found > at, `${lang}'s overview row, in order`);
+    const hdr = `<span class="perf-col-title">${m.titles.get(lang)}</span>`;
+    const found = page.indexOf(hdr, at);
+    assert.ok(found > at, `${lang} column header in order`);
     at = found;
-    const rest = page.slice(found, page.indexOf("</div></div>", found));
-    assert.ok(rest.includes(`<b class="perf-big">${figure}</b><span class="perf-word">${word}</span>`), `${lang}: ${speed(whole.value)}`);
-    for (const target of m.targets) {
-      const cell = m.cells.get(`${target}|${lang}`);
-      if (!cell) { continue; }
-      const title = `title="${PLAIN[target]}, mach against ${m.titles.get(lang)}: ${speed(cell.value)}"`;
-      assert.ok(rest.includes(title), `the ${lang} row's ${target} dot`);
-      assert.ok(page.includes(`#kernels" ${title}><span class="perf-track perf-track-cell">`), `the ${lang} ${target} cell`);
-    }
+  }
+  // each run's workload geomean against its reference appears directly in the table
+  for (const run of m.runs) {
+    const ref = m.refCol(run);
+    const subj = m.columns.find(([r, l]) => r === run && l === m.subject);
+    const val = fixed(m.mean(subj, ref, (k) => k.tier === "workload"));
+    assert.ok(page.includes(`data-run="${run}"`), `run row for ${run}`);
+    assert.ok(page.includes(`<span class="perf-ov-val">${val}</span>`), `${run} subject geomean ${val}`);
   }
   return m;
 }
 
-// a kernel's row in the kernel view: its times and mach's speed against the language
-function checkKernel(page, m, target, lang, kernel) {
-  const cell = m.cells.get(`${target}|${lang}`);
-  const own = m.mine(cell.run).join("|");
-  const mine = m.times.get(`${own}|${kernel}`);
-  const other = m.times.get(`${cell.column.join("|")}|${kernel}`);
+function checkKernel(page, m, run, lang, variant, kernel, baseCol) {
+  const base = baseCol || m.refCol(run);
+  const mine = m.times.get(`${run}|${lang}|${variant}|${kernel}`);
+  const ref = m.times.get(`${base.join("|")}|${kernel}`);
   const us = (ns) => `${(ns / 1000).toFixed(2)} us`;
-  const title = `title="${kernel}&#10;mach ${us(mine)}&#10;${m.titles.get(lang)} ${us(other)}&#10;${speed(mine / other)}"`;
-  assert.ok(page.includes(title), title);
+  assert.ok(page.includes(`<th scope="row" class="perf-sticky">${kernel}</th>`), `kernel row ${kernel}`);
+  assert.ok(page.includes(`<span class="perf-cell-time">${us(mine)}</span><span class="perf-cell-ratio">${fixed(mine / ref)}</span>`),
+    `${kernel} ${lang} ${us(mine)} ${fixed(mine / ref)}`);
 }
 
 test("the languages fixture is marked fabricated and holds several languages", () => {
@@ -181,39 +164,38 @@ test("the languages fixture is marked fabricated and holds several languages", (
   assert.ok(RESULTS.records.every((r) => LANGUAGES.records.some((x) => key(x) === key(r))), "the real records are all kept");
   const added = new Set(LANGUAGES.records.filter((r) => !real.has(key(r))).map((r) => r.lang));
   assert.deepEqual([...added].sort(), ["go", "rust", "zig"]);
-  assert.equal(model(LANGUAGES).langs.length, 4);
+  assert.equal(model(LANGUAGES).langs.length, 5);
 });
 
-test("the page compares mach with C on every target, and a kernel's times", SERVER, async () => {
+test("the page shows all runs side by side and the selected run's benchmark table", SERVER, async () => {
   await ready();
   const res = await get("/performance/");
   assert.equal(res.status, 200);
   assert.equal(res.headers["cache-control"], "no-cache");
   const page = res.body;
-  const m = checkComparisons(page, RESULTS);
-  assert.match(page, /mach-bench v0\.6\.1<\/a>, published 2026-12-12<\/span>/);
-  assert.match(page, /<span>2 runs on 2 targets<\/span><span>38 kernels<\/span>/);
+  const m = checkOverview(page, RESULTS);
+  assert.match(page, /mach-bench v0\.6\.1<\/a> · 2026-12-12<\/span>/);
+  assert.match(page, /2 runs · 2 targets · 38 benchmarks/);
   assert.match(page, /<a href="\/performance\/" aria-current="page">performance<\/a>/);
   assert.ok(!page.includes("nav-badge"), "the nav has no badge");
-  // the kernel view opens on the first target against the first language
-  assert.match(page, /<h2 id="perf-kernels-title">macOS Arm64, against C<\/h2>/);
-  checkKernel(page, m, MACOS_TARGET, "c", "tag_dispatch");
+  assert.match(page, /<h2 id="perf-run-title">Linux x86-64 · gcc<span class="chip perf-isa-chip">baseline<\/span><\/h2>/);
+  checkKernel(page, m, GCC, "mach", "release", "tag_dispatch");
 });
 
-test("a target and language pick the kernel view", SERVER, async () => {
+test("a run or target query selects that run", SERVER, async () => {
   await ready();
-  const page = (await get(`/performance/?target=${LINUX_TARGET}&lang=c`)).body;
-  assert.match(page, /<h2 id="perf-kernels-title">Linux x86-64, against C<\/h2>/);
-  assert.match(page, /<option value="linux-x86_64" selected>Linux x86-64<\/option>/);
-  checkKernel(page, model(RESULTS), LINUX_TARGET, "c", "tag_dispatch");
-  assert.ok(page.includes("Timed together on <code>ubuntu-latest</code>"));
+  const page = (await get(`/performance/?target=${MACOS_TARGET}`)).body;
+  assert.match(page, /<h2 id="perf-run-title">macOS Arm64 · clang<span class="chip perf-isa-chip">baseline<\/span><\/h2>/);
+  checkKernel(page, model(RESULTS), MACOS, "mach", "release", "tag_dispatch");
+  assert.ok(page.includes("<code>macos-15</code>"));
 });
 
-test("a variant asked for narrows its language", SERVER, async () => {
+test("a baseline query re-normalizes the selected run", SERVER, async () => {
   await ready();
-  const page = (await get(`/performance/?target=${LINUX_TARGET}&variant=c%3AO2`)).body;
-  assert.match(page, /<details class="perf-advanced" open>/);
-  assert.ok(page.includes("C (<code>cc -O2</code>) built with"), "the pair is C's -O2");
+  const m = model(RESULTS);
+  const page = (await get(`/performance/?run=${encodeURIComponent(GCC)}&ref=c%3AO2`)).body;
+  assert.ok(page.includes("cc -O2 (1.00x)"), "C -O2 is the active baseline");
+  checkKernel(page, m, GCC, "mach", "release", "tag_dispatch", [GCC, "c", "O2"]);
 });
 
 async function publish(tag, results) {
@@ -231,22 +213,22 @@ test("a release whose runs' records are interleaved is drawn the same", STUB, as
   await ready();
   await publish("v0.6.2");
   const page = (await get("/performance/")).body;
-  const m = checkComparisons(page, INTERLEAVED);
-  checkKernel(page, m, MACOS_TARGET, "c", "tag_dispatch");
-  assert.match(page, /mach-bench v0\.6\.2<\/a>, published \d{4}-\d\d-\d\d<\/span>/);
+  const m = checkOverview(page, INTERLEAVED);
+  checkKernel(page, m, GCC, "mach", "release", "tag_dispatch");
+  assert.match(page, /mach-bench v0\.6\.2<\/a>/);
 });
 
-test("every measured language is compared, the reference's first", STUB, async () => {
+test("every measured language is shown side by side, with partial coverage and absent kernels marked", STUB, async () => {
   await ready("v0.6.2");
   await publish("v0.6.3", "languages");
   const page = (await get("/performance/")).body;
-  const m = checkComparisons(page, LANGUAGES);
-  assert.equal(m.langs[0], "c");
-  assert.deepEqual([...m.langs].sort(), ["c", "go", "rust", "zig"]);
-  // zig was measured on one target only, and its other cell says so
-  assert.ok(page.includes('<span class="perf-lang">Zig</span><span class="perf-sub">on 1 of 2 targets'));
-  const go = (await get(`/performance/?target=${LINUX_TARGET}&lang=go`)).body;
-  assert.match(go, /<h2 id="perf-kernels-title">Linux x86-64, against Go<\/h2>/);
-  checkKernel(go, m, LINUX_TARGET, "go", "result_chain");
-  assert.ok(go.includes("not expressible in one of them"), "go's absent kernel is marked");
+  const m = checkOverview(page, LANGUAGES);
+  assert.deepEqual(m.langs, ["c", "mach", "rust", "go", "zig"]);
+  // zig was measured on one of two runs, so cross-run geomean refuses to average it
+  assert.ok(page.includes('<span class="perf-na">1/2 runs</span>'), "partial coverage is stated honestly");
+  const linux = (await get(`/performance/?run=${encodeURIComponent(GCC)}`)).body;
+  assert.match(linux, /<h2 id="perf-run-title">Linux x86-64 · gcc/);
+  checkKernel(linux, m, GCC, "rust", "release", "result_chain");
+  checkKernel(linux, m, GCC, "zig", "ReleaseFast", "result_chain");
+  assert.ok(linux.includes('title="not expressible in Go">n/a</span>'), "go's absent kernel is marked");
 });

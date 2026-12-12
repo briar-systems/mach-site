@@ -6,7 +6,7 @@
         <title>Mach Performance</title>
         <meta
             name="description"
-            content="How fast is mach? mach against every language mach-bench measures, on every target it runs on, program by program."
+            content="Benchmark results for Mach across supported targets, timed side by side against other languages in mach-bench."
         />
         <meta name="theme-color" content="#000000" />
         <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
@@ -73,27 +73,19 @@
         </nav>
 
         <div class="page" tabindex="-1" autofocus>
-            <main class="perf">
-                <section class="section wrap perf-top" aria-labelledby="perf-title">
-                    <div class="split split-head">
-                        <div class="section-head">
-                            <p class="label">performance</p>
-                            <h1 id="perf-title">How fast is mach?</h1>
-                        </div>
-                        <p class="prose perf-lede">
-                            The same programs in mach and in each language
-                            <a class="eco-link" href="https://github.com/briar-systems/mach-bench" target="_blank">mach-bench</a>
-                            measures, timed together on the same machines. Right of even, mach is faster.
-                        </p>
-                    </div>
+            <main class="perf" data-perf>
+                <section class="wrap perf-top" aria-labelledby="perf-title">
+                    <header class="perf-head">
+                        <h1 id="perf-title" class="visually-hidden">Performance</h1>
+                        {{release}}
+                        {{summary}}
+                    </header>
                     {{notice}}
                     {{overview}}
                 </section>
-                {{targets}}
-                {{kernels}}
+                {{run}}
             </main>
 
-            <footer class="perf-status">{{status}}</footer>
             <footer class="bar">
                 <div class="wrap bar-inner">
                     <span class="bar-brand"><svg class="mark" aria-hidden="true"><use href="#mark" /></svg>mach<span class="badge-version"></span></span>
@@ -111,6 +103,7 @@
             </footer>
         </div>
 
+        <script type="application/json" id="perf-data">{{data}}</script>
         <script src="/assets/version.js" defer></script>
         <script src="/assets/perf.js" defer></script>
     </body>
