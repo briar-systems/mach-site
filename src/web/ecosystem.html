@@ -74,25 +74,19 @@
 
         <div class="page" tabindex="-1" autofocus>
             <main class="eco{{state}}" data-ecosystem>
-                <section class="section wrap" aria-labelledby="eco-title">
-                    <div class="split split-head">
-                        <div class="section-head">
-                            <p class="label">ecosystem</p>
-                            <h1 id="eco-title">Built with Mach.</h1>
+                <section class="wrap eco-wrap" aria-labelledby="eco-title">
+                    <header class="eco-head">
+                        <h1 id="eco-title" class="visually-hidden">Ecosystem</h1>
+                        <p class="eco-head-src">
+                            catalog from
+                            <a class="eco-link" href="https://github.com/briar-systems/mach-ecosystem" target="_blank" rel="noopener">mach-ecosystem</a>
+                            · libraries, tools and projects written in and for Mach
+                        </p>
+                        <div class="eco-head-links">
+                            <a href="https://github.com/briar-systems/mach-ecosystem/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener" class="more">add a project <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
+                            <a href="https://github.com/briar-systems/awesome-mach" target="_blank" rel="noopener" class="more more-muted">awesome mach</a>
                         </div>
-                        <div class="eco-intro">
-                            <p class="prose">
-                                Libraries, tools, and projects written in and for Mach. The catalog
-                                comes from
-                                <a class="eco-link" href="https://github.com/briar-systems/mach-ecosystem" target="_blank">mach-ecosystem</a>,
-                                where adding a project takes one json file.
-                            </p>
-                            <div class="actions">
-                                <a href="https://github.com/briar-systems/mach-ecosystem/blob/main/CONTRIBUTING.md" target="_blank" class="btn btn-primary">add a project <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
-                                <a href="https://github.com/briar-systems/awesome-mach" target="_blank" class="btn">awesome mach</a>
-                            </div>
-                        </div>
-                    </div>
+                    </header>
 
                     {{notice}}
                     <form class="eco-tools" method="get" action="/ecosystem/">
