@@ -340,8 +340,14 @@ fun put_col_short_label(b: *text.Buf, data: *u8, col: usize) {
     }
 }
 
+# a column's toolchain, or why its language sat the run out
 fun put_toolchain(b: *text.Buf, data: *u8, col: usize) {
     val item: *snapshot.Column = snapshot.column(data, col);
+    if (item.sat_out.len != 0) {
+        text.put_str(b, "absent: ");
+        text.put_html(b, s(data, item.sat_out));
+        ret;
+    }
     text.put_html(b, trim(s(data, item.toolchain)));
     if (item.components.len != 0) {
         text.put_str(b, ", ");
@@ -581,7 +587,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
     }
     text.put_str(b, "</tr></thead><tbody>");
 
-    # cross-run geomeans, shown only for a language in every listed run
+    # cross-run geomeans, each over the listed runs that measured the language
     var lang_log_sum: [snapshot.MAX_COLUMNS]f64;
     var lang_seen:    [snapshot.MAX_COLUMNS]usize;
     var si:           usize = 0;
@@ -689,6 +695,8 @@ fun put_overview(b: *text.Buf, page: *Page) {
         text.put_str(b, " runs</td>");
         var foot_min: f64  = 0.0;
         var foot_has: bool = false;
+        # the best is starred only among languages every listed run measured,
+        # since a mean over fewer runs is over different machines
         li = 0;
         for (li < page.lang_count) {
             if (lang_seen[li] == shown_count) {
@@ -705,12 +713,20 @@ fun put_overview(b: *text.Buf, page: *Page) {
                 text.put_str(b, " is-best");
             }
             text.put_str(b, "\">");
-            if (lang_seen[li] == shown_count) {
-                val gm:  f64 = scalar.exp_f64(lang_log_sum[li] / shown_count::f64);
+            if (lang_seen[li] != 0) {
+                val gm:  f64 = scalar.exp_f64(lang_log_sum[li] / lang_seen[li]::f64);
                 val pct: f64 = gm / scale_max * 100.0;
                 text.put_str(b, "<div class=\"perf-ov-nums\"><span class=\"perf-ov-val\">");
                 put_ratio(b, gm);
-                text.put_str(b, "</span></div><span class=\"perf-micro-track\"><span class=\"perf-micro-bar");
+                text.put_str(b, "</span>");
+                if (lang_seen[li] < shown_count) {
+                    text.put_str(b, "<span class=\"perf-ov-cov\">");
+                    text.put_u64(b, lang_seen[li]::u64);
+                    text.put_byte(b, '/');
+                    text.put_u64(b, shown_count::u64);
+                    text.put_str(b, " runs</span>");
+                }
+                text.put_str(b, "</div><span class=\"perf-micro-track\"><span class=\"perf-micro-bar");
                 if (is_subject_col(page, page.langs[li]))            { text.put_str(b, " is-subject"); }
                 or (snapshot.column(data, page.langs[li]).reference) { text.put_str(b, " is-base"); }
                 text.put_str(b, "\" style=\"width:");
@@ -718,11 +734,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
                 text.put_str(b, "%\"></span></span>");
             }
             or {
-                text.put_str(b, "<span class=\"perf-na\">");
-                text.put_u64(b, lang_seen[li]::u64);
-                text.put_byte(b, '/');
-                text.put_u64(b, shown_count::u64);
-                text.put_str(b, " runs</span>");
+                text.put_str(b, "<span class=\"perf-na\">-</span>");
             }
             text.put_str(b, "</td>");
             li = li + 1;
@@ -730,7 +742,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
         text.put_str(b, "</tr></tfoot>");
     }
     text.put_str(b, "</table></div></div>");
-    text.put_str(b, "<p class=\"note perf-ov-note\">Every column in a run is timed on the same machine in interleaved passes, reporting the fastest round. Ratios are geometric means relative to each run's reference (1.00x), so lower is faster. Cross-run geomeans appear only for languages measured in every listed run. Select a run to inspect its benchmarks below. Language marks are from <a class=\"eco-link\" href=\"https://simpleicons.org\" target=\"_blank\" rel=\"noopener\">Simple Icons</a>: C and Go under CC0, the Rust logo (Rust Foundation) and the Zig mark (Zig Software Foundation) under <a class=\"eco-link\" href=\"https://creativecommons.org/licenses/by-sa/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY-SA 4.0</a>.</p></div>");
+    text.put_str(b, "<p class=\"note perf-ov-note\">Every column in a run is timed on the same machine in interleaved passes, reporting the fastest round. Ratios are geometric means relative to each run's reference (1.00x), so lower is faster. A cross-run geomean covers the listed runs that measured the language, and names that count when it is fewer than all of them. Select a run to inspect its benchmarks below. Language marks are from <a class=\"eco-link\" href=\"https://simpleicons.org\" target=\"_blank\" rel=\"noopener\">Simple Icons</a>: C, C++ and Go under CC0, the Rust logo (Rust Foundation) and the Zig mark (Zig Software Foundation) under <a class=\"eco-link\" href=\"https://creativecommons.org/licenses/by-sa/4.0/\" target=\"_blank\" rel=\"noopener\">CC BY-SA 4.0</a>.</p></div>");
 }
 
 # sorted horizontal bar card for one tier inside the selected run
@@ -833,7 +845,8 @@ fun put_toolchains(b: *text.Buf, page: *Page, r: usize) {
             val prev: *snapshot.Column = snapshot.column(data, p);
             if (text.same(s(data, prev.lang), s(data, col.lang))
                 && text.same(s(data, prev.toolchain), s(data, col.toolchain))
-                && text.same(s(data, prev.components), s(data, col.components))) {
+                && text.same(s(data, prev.components), s(data, col.components))
+                && text.same(s(data, prev.sat_out), s(data, col.sat_out))) {
                 dup = true;
             }
             p = p + 1;
@@ -974,8 +987,13 @@ fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usiz
                         }
                     }
                     or (ns == snapshot.ABSENT) {
-                        text.put_str(b, "<span class=\"perf-na\" title=\"not expressible in ");
-                        text.put_html(b, s(data, snapshot.column(data, cols[ci]).title));
+                        text.put_str(b, "<span class=\"perf-na\" title=\"");
+                        val why: view.View = snapshot.reason(data, cols[ci], k);
+                        if (why.len != 0) { text.put_html(b, why); }
+                        or {
+                            text.put_str(b, "not expressible in ");
+                            text.put_html(b, s(data, snapshot.column(data, cols[ci]).title));
+                        }
                         text.put_str(b, "\">n/a</span>");
                     }
                     or {
@@ -1263,6 +1281,8 @@ fun put_data(b: *text.Buf, page: *Page) {
             put_json_str(b, trim(s(data, col.toolchain)));
             text.put_str(b, ",\"components\":");
             put_json_str(b, s(data, col.components));
+            text.put_str(b, ",\"satOut\":");
+            put_json_str(b, s(data, col.sat_out));
             text.put_str(b, ",\"reference\":");
             if (col.reference) { text.put_str(b, "true"); }
             or                 { text.put_str(b, "false"); }
@@ -1276,7 +1296,25 @@ fun put_data(b: *text.Buf, page: *Page) {
                 or                         { text.put_str(b, "null"); }
                 k = k + 1;
             }
-            text.put_str(b, "]}");
+            # why each absent kernel is absent, by kernel index
+            text.put_str(b, "],\"why\":{");
+            var first: bool = true;
+            k = 0;
+            for (k < head.kernels::usize) {
+                if (snapshot.cell(data, c, k) == snapshot.ABSENT && col.sat_out.len == 0) {
+                    val why: view.View = snapshot.reason(data, c, k);
+                    if (why.len != 0) {
+                        if (!first) { text.put_byte(b, ','); }
+                        first = false;
+                        text.put_byte(b, '"');
+                        text.put_u64(b, k::u64);
+                        text.put_str(b, "\":");
+                        put_json_str(b, why);
+                    }
+                }
+                k = k + 1;
+            }
+            text.put_str(b, "}}");
             c = c + 1;
         }
         text.put_str(b, "]}");
