@@ -797,32 +797,60 @@
     $("pg-target-btn").disabled = !state.info;
   }
 
+  // a select of one axis's choices, its default marked
+  function selectAxis(axis, choices) {
+    const select = el("select", { id: "pg-axis-" + axis.key }, choices.map((c) => el("option", {
+      value: c.name, text: c.name + (c.isDefault ? " (default)" : ""),
+    })));
+    select.value = state.target[axis.key];
+    select.addEventListener("change", () => setAxis(axis.key, select.value, 0));
+    return el("div", { class: "pg-axis" }, [
+      el("label", { class: "pg-axis-name", for: "pg-axis-" + axis.key, text: axis.label }),
+      el("div", {}, [select]),
+    ]);
+  }
+
+  // any of one axis's names: each chosen one a chip that removes it, and a
+  // field that adds one of the rest, which its list offers as it is typed
+  function multiAxis(axis, names) {
+    const chosen = state.target[axis.key] ? state.target[axis.key].split(",") : [];
+    const set = (list) => setAxis(axis.key, list.join(","), 0);
+    const input = el("input", {
+      id: "pg-axis-" + axis.key, type: "text", spellcheck: "false", autocomplete: "off",
+      list: "pg-axis-list-" + axis.key, placeholder: "add an extension",
+    });
+    const add = () => {
+      const name = input.value.trim();
+      if (names.indexOf(name) !== -1 && chosen.indexOf(name) === -1) { set(chosen.concat([name])); }
+    };
+    input.addEventListener("change", add);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { add(); } });
+    return el("div", { class: "pg-axis" }, [
+      el("label", { class: "pg-axis-name", for: "pg-axis-" + axis.key, text: axis.label }),
+      el("div", { class: "pg-multi" }, [
+        el("div", { class: "pg-chips", role: "group", "aria-label": axis.label }, chosen.map((name) => el("button", {
+          class: "pg-chip-btn", type: "button", text: name + " \u00d7", "aria-pressed": "true", title: "remove " + name,
+          onclick: () => set(chosen.filter((n) => n !== name)),
+        }))),
+        input,
+        el("datalist", { id: "pg-axis-list-" + axis.key }, names.filter((n) => chosen.indexOf(n) === -1).map((n) => el("option", { value: n }))),
+      ]),
+    ]);
+  }
+
   // the selector: every axis of the target, each with what the catalog offers
-  // for the rest of the selection. `keep` names a text axis being typed in,
-  // which is left alone so the caret stays put
+  // for the rest of the selection. `keep` names the axis just set, whose
+  // control keeps the focus
   function renderTarget(keep) {
     renderTargetName();
     if (!state.info) { return; }
     const rows = [];
-    const typing = keep && document.activeElement === $("pg-axis-" + keep) ? document.activeElement : null;
+    const focused = keep && document.activeElement === $("pg-axis-" + keep);
     for (const axis of project.AXES) {
       const choices = project.axisChoices(state.info.targets, axis.key, state.target);
-      if (axis.kind === "free") {
-        const old = $("pg-axis-" + axis.key);
-        if (keep === axis.key && old) { rows.push(old.closest(".pg-axis")); continue; }
-        const input = el("input", {
-          id: "pg-axis-" + axis.key, type: "text", value: state.target[axis.key], spellcheck: "false", autocomplete: "off",
-          list: "pg-axis-list-" + axis.key,
-          placeholder: axis.key === "isa" ? (choices.required ? "required: an instruction set" : "the system's floor") : "extensions, comma separated",
-        });
-        input.addEventListener("input", () => setAxis(axis.key, input.value, 700));
-        rows.push(el("div", { class: "pg-axis" }, [
-          el("label", { class: "pg-axis-name", for: "pg-axis-" + axis.key, text: axis.label }),
-          el("div", {}, [input, el("datalist", { id: "pg-axis-list-" + axis.key }, choices.suggestions.map((s) => el("option", { value: s })))]),
-        ]));
-        continue;
-      }
       if (!choices.length) { continue; }
+      if (axis.kind === "select") { rows.push(selectAxis(axis, choices)); continue; }
+      if (axis.kind === "multi") { rows.push(multiAxis(axis, choices)); continue; }
       rows.push(el("div", { class: "pg-axis" }, [
         el("span", { class: "pg-axis-name", text: axis.label }),
         el("div", { class: "pg-chips", role: "group", "aria-label": axis.label }, choices.map((c) => el("button", {
@@ -838,7 +866,7 @@
       : mode === "shader" ? [el("b", { text: "draws here. " }), "a fragment stage is translated to WebGL2 for the preview."]
       : [el("b", { text: "builds here. " }), "the browser cannot run this target, so the result is its assembly and IR."]));
     $("pg-target").replaceChildren(...rows);
-    if (typing) { typing.focus(); }
+    if (focused && $("pg-axis-" + keep)) { $("pg-axis-" + keep).focus(); }
   }
 
   // ---- the result pane ----
@@ -879,8 +907,8 @@
       empty = "press run, or ctrl+enter, to build and run the program";
     } else if (state.tab === "preview" && !state.shader) {
       empty = "the shader is drawn here once it builds";
-    } else if (state.tab === "masc" && project.unlisted(state.target)) {
-      empty = "mirl's " + project.unlisted(state.target) + " family writes no masc listing. pick a CPU target, such as linux-x86_64, to see the assembly";
+    } else if (state.tab === "masc" && state.info && !project.hasView(state.info.targets, state.target, "asm")) {
+      empty = "the compiler writes no masc listing for " + project.targetName(state.target) + ". pick a CPU target, such as linux-x86_64, to see the assembly";
     } else if (TAB_VIEW[state.tab] === "listing" && !listing()) {
       empty = state.tab === "spirv" ? "the module's SPIR-V is listed here once it builds"
         : state.built ? "this build wrote no " + TAB_LABEL[state.tab] + " for " + (state.peek ? "a library file" : state.active)
@@ -986,7 +1014,7 @@
 
   function renderBuild() {
     const report = state.report;
-    $("pg-command").textContent = "mach " + project.command(settings(), report && report.verb === "check" ? "check" : "build").join(" ");
+    $("pg-command").textContent = "mach " + project.command(state.info ? state.info.targets : [], settings(), report && report.verb === "check" ? "check" : "build").join(" ");
     $("pg-manifest").textContent = state.info ? project.manifest(state.info.targets, settings()) : "";
     const problems = [];
     if (report && report.failure) {

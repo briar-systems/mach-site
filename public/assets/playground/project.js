@@ -7,9 +7,9 @@
   const PROJECT_ID = "play";
   const ENTRY = "main.mach";
 
-  // the axes of a target, in the order a selector shows them. `row` axes take
-  // their values from the catalog row the system and architecture pick, and
-  // `free` axes are text the compiler alone validates
+  // the axes of a target, in the order a selector shows them. `row`, `select`
+  // and `multi` axes take their values from the catalog row the system and
+  // architecture pick: one of its choices, one from a list, or any of a list
   const AXES = [
     { key: "sys", label: "system", kind: "grid" },
     { key: "arch", label: "architecture", kind: "grid" },
@@ -17,26 +17,17 @@
     { key: "abi", label: "abi", kind: "row" },
     { key: "codeModel", label: "code model", kind: "row" },
     { key: "linkage", label: "linkage", kind: "row" },
-    { key: "isa", label: "isa", kind: "free" },
-    { key: "ext", label: "ext", kind: "free" },
+    { key: "isa", label: "isa", kind: "select" },
+    { key: "ext", label: "ext", kind: "multi" },
   ];
-
-  // instruction sets worth offering per architecture, the first one filling in
-  // where a target must name one. suggestions only: any selection the
-  // architecture's catalog spells is accepted
-  const ISA_PRESETS = {
-    x86_64: ["x86-64", "x86-64-v2", "x86-64-v3", "x86-64-v4"],
-    aarch64: ["armv8-a+fp+simd", "armv8.2-a+fp+simd", "armv9-a+fp+simd"],
-    riscv64: ["rv64gc", "rv64imac", "rv64i"],
-    riscv32: ["rv32imac", "rv32gc", "rv32imc", "rv32i"],
-    riscv32e: ["rv32e", "rv32emc"],
-  };
 
   const DEFAULT_TARGET = { sys: "wasi", arch: "wasm32" };
   const SHADER_TARGET = { sys: "vulkan", arch: "spirv", env: "vulkan1.3" };
 
   // the catalog from the `target` records of `mach info targets`, one row per
-  // <sys>-<arch>. an environment the system has no name for is "none"
+  // <sys>-<arch>. an environment the system has no name for is "none". the
+  // instruction sets, extensions and views are the compiler's own lists of
+  // what it accepts for the target, so the selector never offers another
   function targetRows(records) {
     const choice = (c) => ({ name: c.name === null ? "none" : c.name, isDefault: c.default });
     const rows = [];
@@ -51,6 +42,9 @@
         abi: rec.abis.map(choice),
         codeModel: rec.code_models.map(choice),
         linkage,
+        isa: rec.isas.map(choice),
+        ext: rec.exts.slice(),
+        views: rec.views.slice(),
         needsIsa: rec.needs_isa,
       });
     }
@@ -80,22 +74,19 @@
   // a complete, valid selection nearest to `want`: the row its system and
   // architecture name, then each row axis kept where the row offers it and
   // defaulted where it does not. `pinned` names the axis the user just set,
-  // which the other of system and architecture gives way to. an instruction
-  // set and its extensions belong to an architecture, and go when it changes
+  // which the other of system and architecture gives way to. the instruction
+  // set and extensions are kept where the new row lists them too
   function resolveTarget(catalog, want, pinned) {
     const w = Object.assign({}, DEFAULT_TARGET, want || {});
     let row = findRow(catalog, w.sys, w.arch);
     if (!row && pinned === "arch") { row = catalog.find((r) => r.arch === w.arch); }
     if (!row) { row = catalog.find((r) => r.sys === w.sys) || catalog.find((r) => r.arch === w.arch) || catalog[0]; }
     const out = { sys: row.sys, arch: row.arch };
-    for (const key of ["env", "abi", "codeModel", "linkage"]) {
+    for (const key of ["env", "abi", "codeModel", "linkage", "isa"]) {
       const choices = rowChoices(row, key, out);
       out[key] = choices.some((c) => c.name === w[key]) ? w[key] : defaultChoice(choices);
     }
-    const sameArch = row.arch === w.arch && pinned !== "arch";
-    out.isa = sameArch && w.isa ? String(w.isa).trim() : "";
-    if (!out.isa && row.needsIsa) { out.isa = (ISA_PRESETS[row.arch] || [""])[0]; }
-    out.ext = sameArch ? normalizeExt(w.ext) : "";
+    out.ext = normalizeExt(w.ext).split(",").filter((e) => row.ext.indexOf(e) !== -1).join(",");
     return out;
   }
 
@@ -114,13 +105,11 @@
     }));
   }
 
-  // what the selector shows for one axis: its choices, or for a free axis its
-  // suggestions and whether the target must state it
+  // what the selector shows for one axis: its choices, each a name and
+  // whether it is the default, or for the extensions every name the row lists
   function axisChoices(catalog, key, target) {
     const row = findRow(catalog, target.sys, target.arch);
     if (key === "sys" || key === "arch") { return gridChoices(catalog, key, target); }
-    if (key === "isa") { return { suggestions: ISA_PRESETS[target.arch] || [], required: Boolean(row && row.needsIsa) }; }
-    if (key === "ext") { return { suggestions: [], required: false }; }
     return row ? rowChoices(row, key, target) : [];
   }
 
@@ -132,10 +121,9 @@
   function targetDetail(catalog, target) {
     const row = findRow(catalog, target.sys, target.arch);
     const parts = [];
-    for (const key of ["env", "abi", "codeModel", "linkage"]) {
+    for (const key of ["env", "abi", "codeModel", "linkage", "isa"]) {
       if (row && target[key] && target[key] !== defaultChoice(rowChoices(row, key, target))) { parts.push(target[key]); }
     }
-    if (target.isa) { parts.push(target.isa); }
     if (target.ext) { parts.push("+" + target.ext.split(",").join("+")); }
     return parts;
   }
@@ -172,7 +160,8 @@
       "abi  = " + tomlString(t.abi),
     ];
     if (t.env && t.env !== "none") { lines.push("env  = " + tomlString(t.env)); }
-    if (t.isa) { lines.push("isa  = " + tomlString(t.isa)); }
+    // a target that needs an instruction set states it even where it is the first
+    if (t.isa && ((row && row.needsIsa) || !isDefault("isa"))) { lines.push("isa  = " + tomlString(t.isa)); }
     if (t.ext) { lines.push("ext  = [" + t.ext.split(",").map(tomlString).join(", ") + "]"); }
     if (!isDefault("codeModel")) { lines.push("code_model = " + tomlString(t.codeModel)); }
     lines.push(
@@ -203,29 +192,28 @@
     return settings.optimize ? "release" : "debug";
   }
 
-  // the back end family of each architecture that writes objects without a
-  // masc listing, which the compiler refuses `--emit asm` for
-  const UNLISTED = { wasm32: "wasm", spirv: "spirv" };
-
-  // the family that has no masc listing for a target, or null when it has one
-  function unlisted(target) {
-    return UNLISTED[target.arch] || null;
+  // whether the compiler takes `--emit <view>` for a target, as its row lists
+  function hasView(catalog, target, view) {
+    const row = findRow(catalog, target.sys, target.arch);
+    return Boolean(row) && row.views.indexOf(view) !== -1;
   }
 
-  // the products one build writes: what the target can execute or list. a
-  // target the browser cannot run stops at objects, so nothing has to link
-  function emits(settings) {
+  // the products one build writes: what the target can execute, and each
+  // listing it has. a target the browser cannot run stops at objects, so
+  // nothing has to link
+  function emits(catalog, settings) {
     const kinds = [execution(settings.target) ? "exe" : "obj"];
-    if (!unlisted(settings.target)) { kinds.push("asm"); }
-    kinds.push(settings.optimize ? "ir-opt" : "ir");
+    for (const view of ["asm", settings.optimize ? "ir-opt" : "ir"]) {
+      if (hasView(catalog, settings.target, view)) { kinds.push(view); }
+    }
     return kinds;
   }
 
   // the compiler's arguments for a check or a build, after `mach`
-  function command(settings, verb) {
+  function command(catalog, settings, verb) {
     const argv = [verb, ".", "-t", targetName(settings.target), "-p", profileName(settings)];
     if (verb === "build") {
-      for (const e of emits(settings)) { argv.push("--emit", e); }
+      for (const e of emits(catalog, settings)) { argv.push("--emit", e); }
     }
     return argv;
   }
@@ -346,9 +334,9 @@
   }
 
   const api = {
-    PROJECT_ID, ENTRY, AXES, ISA_PRESETS, DEFAULT_TARGET, SHADER_TARGET,
+    PROJECT_ID, ENTRY, AXES, DEFAULT_TARGET, SHADER_TARGET,
     targetRows, findRow, resolveTarget, axisChoices, normalizeExt,
-    targetName, targetDetail, execution, unlisted,
+    targetName, targetDetail, execution, hasView,
     manifest, profileName, emits, command, workDir,
     validFileName, moduleOf, parseRecords, formatDuration, formatBytes,
     encodeShare, decodeShare, cleanSession,

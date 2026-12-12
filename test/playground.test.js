@@ -26,12 +26,12 @@ const needsCompiler = { skip: built ? false : "public/playground/mach.wasm and l
 // the `target` records of `mach info targets --report json`, cut to the rows
 // the cases below read
 const RECORDS = [
-  "{\"schema\":3,\"record\":\"target\",\"name\":\"linux-x86_64\",\"sys\":\"linux\",\"arch\":\"x86_64\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]},{\"default\":false,\"name\":\"gnu\",\"linkages\":[{\"default\":true,\"name\":\"pie\",\"abi\":null},{\"default\":false,\"name\":\"dynamic\",\"abi\":null},{\"default\":false,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":true,\"name\":\"sysv64\"}],\"code_models\":[{\"default\":true,\"name\":\"small\"}],\"needs_isa\":false}",
-  "{\"schema\":3,\"record\":\"target\",\"name\":\"linux-riscv64\",\"sys\":\"linux\",\"arch\":\"riscv64\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]},{\"default\":false,\"name\":\"gnu\",\"linkages\":[{\"default\":true,\"name\":\"pie\",\"abi\":null},{\"default\":false,\"name\":\"dynamic\",\"abi\":null},{\"default\":false,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":true,\"name\":\"lp64d\"},{\"default\":false,\"name\":\"lp64\"},{\"default\":false,\"name\":\"lp64f\"}],\"code_models\":[{\"default\":true,\"name\":\"medany\"}],\"needs_isa\":false}",
-  "{\"schema\":3,\"record\":\"target\",\"name\":\"linux-riscv32\",\"sys\":\"linux\",\"arch\":\"riscv32\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]},{\"default\":false,\"name\":\"gnu\",\"linkages\":[{\"default\":true,\"name\":\"pie\",\"abi\":null},{\"default\":false,\"name\":\"dynamic\",\"abi\":null},{\"default\":false,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":false,\"name\":\"ilp32\"},{\"default\":false,\"name\":\"ilp32f\"},{\"default\":false,\"name\":\"ilp32d\"}],\"code_models\":[{\"default\":true,\"name\":\"medany\"}],\"needs_isa\":true}",
-  "{\"schema\":3,\"record\":\"target\",\"name\":\"freestanding-riscv64\",\"sys\":\"freestanding\",\"arch\":\"riscv64\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":false,\"name\":\"lp64\"},{\"default\":false,\"name\":\"lp64f\"},{\"default\":false,\"name\":\"lp64d\"}],\"code_models\":[{\"default\":true,\"name\":\"medany\"},{\"default\":false,\"name\":\"medlow\"}],\"needs_isa\":true}",
-  "{\"schema\":3,\"record\":\"target\",\"name\":\"wasi-wasm32\",\"sys\":\"wasi\",\"arch\":\"wasm32\",\"envs\":[{\"default\":true,\"name\":\"preview1\",\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":true,\"name\":\"basic\"}],\"code_models\":[],\"needs_isa\":false}",
-  "{\"schema\":3,\"record\":\"target\",\"name\":\"vulkan-spirv\",\"sys\":\"vulkan\",\"arch\":\"spirv\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[]},{\"default\":false,\"name\":\"vulkan1.0\",\"linkages\":[]},{\"default\":false,\"name\":\"vulkan1.1\",\"linkages\":[]},{\"default\":false,\"name\":\"vulkan1.2\",\"linkages\":[]},{\"default\":false,\"name\":\"vulkan1.3\",\"linkages\":[]}],\"abis\":[{\"default\":true,\"name\":\"shader\"}],\"code_models\":[],\"needs_isa\":false}",
+  "{\"schema\":4,\"record\":\"target\",\"name\":\"linux-x86_64\",\"sys\":\"linux\",\"arch\":\"x86_64\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]},{\"default\":false,\"name\":\"gnu\",\"linkages\":[{\"default\":true,\"name\":\"pie\",\"abi\":null},{\"default\":false,\"name\":\"dynamic\",\"abi\":null},{\"default\":false,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":true,\"name\":\"sysv64\"}],\"code_models\":[{\"default\":true,\"name\":\"small\"}],\"needs_isa\":false,\"isas\":[{\"default\":true,\"name\":\"cmov,cx8,x87,fxsr,osfxsr,mmx,sce,sse,sse2\"},{\"default\":false,\"name\":\"x86-64\"},{\"default\":false,\"name\":\"x86-64-v3\"}],\"exts\":[\"sse3\",\"avx2\",\"bmi2\"],\"views\":[\"ir\",\"ir-opt\",\"asm\"]}",
+  "{\"schema\":4,\"record\":\"target\",\"name\":\"linux-riscv64\",\"sys\":\"linux\",\"arch\":\"riscv64\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]},{\"default\":false,\"name\":\"gnu\",\"linkages\":[{\"default\":true,\"name\":\"pie\",\"abi\":null},{\"default\":false,\"name\":\"dynamic\",\"abi\":null},{\"default\":false,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":true,\"name\":\"lp64d\"},{\"default\":false,\"name\":\"lp64\"},{\"default\":false,\"name\":\"lp64f\"}],\"code_models\":[{\"default\":true,\"name\":\"medany\"}],\"needs_isa\":false,\"isas\":[{\"default\":true,\"name\":\"rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0\"},{\"default\":false,\"name\":\"rv64i\"},{\"default\":false,\"name\":\"rv64gc\"}],\"exts\":[\"m\",\"zba\",\"zbb\",\"v\"],\"views\":[\"ir\",\"ir-opt\",\"asm\"]}",
+  "{\"schema\":4,\"record\":\"target\",\"name\":\"linux-riscv32\",\"sys\":\"linux\",\"arch\":\"riscv32\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]},{\"default\":false,\"name\":\"gnu\",\"linkages\":[{\"default\":true,\"name\":\"pie\",\"abi\":null},{\"default\":false,\"name\":\"dynamic\",\"abi\":null},{\"default\":false,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":false,\"name\":\"ilp32\"},{\"default\":false,\"name\":\"ilp32f\"},{\"default\":false,\"name\":\"ilp32d\"}],\"code_models\":[{\"default\":true,\"name\":\"medany\"}],\"needs_isa\":true,\"isas\":[{\"default\":false,\"name\":\"rv32i\"}],\"exts\":[\"m\",\"zba\"],\"views\":[\"ir\",\"ir-opt\",\"asm\"]}",
+  "{\"schema\":4,\"record\":\"target\",\"name\":\"freestanding-riscv64\",\"sys\":\"freestanding\",\"arch\":\"riscv64\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":false,\"name\":\"lp64\"},{\"default\":false,\"name\":\"lp64f\"},{\"default\":false,\"name\":\"lp64d\"}],\"code_models\":[{\"default\":true,\"name\":\"medany\"},{\"default\":false,\"name\":\"medlow\"}],\"needs_isa\":true,\"isas\":[{\"default\":false,\"name\":\"rv64i\"},{\"default\":false,\"name\":\"rv64gc\"}],\"exts\":[\"zba\",\"zbb\"],\"views\":[\"ir\",\"ir-opt\",\"asm\"]}",
+  "{\"schema\":4,\"record\":\"target\",\"name\":\"wasi-wasm32\",\"sys\":\"wasi\",\"arch\":\"wasm32\",\"envs\":[{\"default\":true,\"name\":\"preview1\",\"linkages\":[{\"default\":true,\"name\":\"static\",\"abi\":null}]}],\"abis\":[{\"default\":true,\"name\":\"basic\"}],\"code_models\":[],\"needs_isa\":false,\"isas\":[{\"default\":true,\"name\":\"wasm1\"},{\"default\":false,\"name\":\"wasm2\"}],\"exts\":[\"simd128\"],\"views\":[\"ir\",\"ir-opt\"]}",
+  "{\"schema\":4,\"record\":\"target\",\"name\":\"vulkan-spirv\",\"sys\":\"vulkan\",\"arch\":\"spirv\",\"envs\":[{\"default\":true,\"name\":null,\"linkages\":[]},{\"default\":false,\"name\":\"vulkan1.0\",\"linkages\":[]},{\"default\":false,\"name\":\"vulkan1.1\",\"linkages\":[]},{\"default\":false,\"name\":\"vulkan1.2\",\"linkages\":[]},{\"default\":false,\"name\":\"vulkan1.3\",\"linkages\":[]}],\"abis\":[{\"default\":true,\"name\":\"shader\"}],\"code_models\":[],\"needs_isa\":false,\"isas\":[{\"default\":true,\"name\":\"spv1.6\"}],\"exts\":[\"Int64\"],\"views\":[\"ir\",\"ir-opt\"]}",
 ].join("\n");
 const catalog = () => project.targetRows(project.parseRecords(RECORDS).targets);
 
@@ -71,52 +71,67 @@ test("the target records read into rows with their defaults", () => {
   assert.deepEqual(rv.linkage.gnu.map((c) => c.name), ["pie", "dynamic", "static"]);
   assert.equal(rows[2].needsIsa, true);
   assert.deepEqual(rows[4].codeModel, []);
+  assert.deepEqual(rv.isa.map((c) => [c.name, c.isDefault]), [["rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0", true], ["rv64i", false], ["rv64gc", false]]);
+  assert.deepEqual([rv.ext, rows[4].views], [["m", "zba", "zbb", "v"], ["ir", "ir-opt"]]);
   assert.deepEqual(project.parseRecords("nonsense").targets, []);
 });
 
 test("a selection resolves to the nearest target the catalog has", () => {
   const rows = catalog();
-  assert.deepEqual(project.resolveTarget(rows), { sys: "wasi", arch: "wasm32", env: "preview1", abi: "basic", codeModel: "", linkage: "static", isa: "", ext: "" });
+  assert.deepEqual(project.resolveTarget(rows), { sys: "wasi", arch: "wasm32", env: "preview1", abi: "basic", codeModel: "", linkage: "static", isa: "wasm1", ext: "" });
   // the axis just set is kept, and the other of system and architecture gives way
   assert.equal(project.targetName(project.resolveTarget(rows, { sys: "wasi", arch: "riscv64" }, "arch")), "linux-riscv64");
   assert.equal(project.targetName(project.resolveTarget(rows, { sys: "vulkan", arch: "riscv64" }, "sys")), "vulkan-spirv");
-  // a row with no default takes its first choice, and one that needs an isa is given one
+  // a row with no default takes its first choice, so one that needs an isa is given its first
   const rv32 = project.resolveTarget(rows, { sys: "linux", arch: "riscv32" });
-  assert.deepEqual([rv32.abi, rv32.isa], ["ilp32", "rv32imac"]);
+  assert.deepEqual([rv32.abi, rv32.isa], ["ilp32", "rv32i"]);
   // what the row does not offer falls back, and what it offers is kept
-  const rv64 = project.resolveTarget(rows, { sys: "linux", arch: "riscv64", abi: "lp64", env: "gnu", linkage: "dynamic", ext: "zba, zbb zba" });
+  const rv64 = project.resolveTarget(rows, { sys: "linux", arch: "riscv64", abi: "lp64", env: "gnu", linkage: "dynamic", ext: "zba, zbb zba nope" });
   assert.deepEqual([rv64.abi, rv64.env, rv64.linkage, rv64.ext], ["lp64", "gnu", "dynamic", "zba,zbb"]);
+  assert.equal(rv64.isa, "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0");
   assert.equal(project.resolveTarget(rows, { sys: "linux", arch: "riscv64", abi: "win64" }).abi, "lp64d");
-  // an isa and its extensions stay with the architecture, and go when it changes
+  assert.equal(project.resolveTarget(rows, { sys: "linux", arch: "riscv64", isa: "rv64gcv_typo" }).isa, "rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0");
+  // an isa and extensions are kept where the new row lists them, and go where it does not
   const tuned = Object.assign({}, rv64, { isa: "rv64gc" });
   assert.deepEqual([project.resolveTarget(rows, tuned, "abi").isa, project.resolveTarget(rows, tuned, "abi").ext], ["rv64gc", "zba,zbb"]);
+  const bare = project.resolveTarget(rows, Object.assign({}, tuned, { sys: "freestanding" }), "sys");
+  assert.deepEqual([bare.name, bare.isa, bare.ext], [undefined, "rv64gc", "zba,zbb"]);
   const moved = project.resolveTarget(rows, Object.assign({}, tuned, { arch: "x86_64" }), "arch");
-  assert.deepEqual([moved.isa, moved.ext], ["", ""]);
+  assert.deepEqual([moved.isa, moved.ext], ["cmov,cx8,x87,fxsr,osfxsr,mmx,sce,sse,sse2", ""]);
   const pushed = project.resolveTarget(rows, Object.assign({}, tuned, { sys: "vulkan" }), "sys");
-  assert.deepEqual([pushed.arch, pushed.isa, pushed.ext], ["spirv", "", ""]);
+  assert.deepEqual([pushed.arch, pushed.isa, pushed.ext], ["spirv", "spv1.6", ""]);
+  // the isa offers the row's levels with its default marked, the ext every name it lists
+  assert.deepEqual(project.axisChoices(rows, "isa", rv64).map((c) => c.name), ["rv64i2p1_m2p0_a2p1_f2p2_d2p2_c2p0_zicsr2p0_zifencei2p0", "rv64i", "rv64gc"]);
+  assert.deepEqual(project.axisChoices(rows, "ext", rv64), ["m", "zba", "zbb", "v"]);
   const grid = project.axisChoices(rows, "arch", rv64);
   assert.equal(grid.find((c) => c.name === "x86_64").available, true);
   assert.equal(grid.find((c) => c.name === "spirv").available, false);
   assert.deepEqual(project.targetDetail(rows, rv64), ["gnu", "lp64", "dynamic", "+zba+zbb"]);
+  assert.deepEqual(project.targetDetail(rows, tuned), ["gnu", "lp64", "dynamic", "rv64gc", "+zba+zbb"]);
 });
 
 test("a selection writes its manifest and its command", () => {
   const rows = catalog();
-  const cpu = { target: project.resolveTarget(rows, { sys: "freestanding", arch: "riscv64", codeModel: "medlow", ext: "zba", isa: 'rv64gc"x' }), optimize: true };
+  const cpu = { target: project.resolveTarget(rows, { sys: "freestanding", arch: "riscv64", codeModel: "medlow", ext: "zba" }), optimize: true };
   const toml = project.manifest(rows, cpu);
-  assert.match(toml, /\[target\.freestanding-riscv64\]\narch = "riscv64"\nsys  = "freestanding"\nabi  = "lp64"\nisa  = "rv64gc\\"x"\next  = \["zba"\]\ncode_model = "medlow"\n/);
+  // a target that needs an isa states its first, though no choice is the default
+  assert.match(toml, /\[target\.freestanding-riscv64\]\narch = "riscv64"\nsys  = "freestanding"\nabi  = "lp64"\nisa  = "rv64i"\next  = \["zba"\]\ncode_model = "medlow"\n/);
+  // a row's default isa is left to the compiler, and another is stated
+  const host = project.resolveTarget(rows, { sys: "linux", arch: "x86_64" });
+  assert.doesNotMatch(project.manifest(rows, { target: host, optimize: true }), /^isa/m);
+  assert.match(project.manifest(rows, { target: Object.assign({}, host, { isa: "x86-64-v3" }), optimize: true }), /^isa  = "x86-64-v3"$/m);
   assert.match(toml, /kind    = "bin"/);
   assert.doesNotMatch(toml, /^env/m);
-  assert.deepEqual(project.command(cpu, "build"), ["build", ".", "-t", "freestanding-riscv64", "-p", "release", "--emit", "obj", "--emit", "asm", "--emit", "ir-opt"]);
+  assert.deepEqual(project.command(rows, cpu, "build"), ["build", ".", "-t", "freestanding-riscv64", "-p", "release", "--emit", "obj", "--emit", "asm", "--emit", "ir-opt"]);
   const shader = { target: project.resolveTarget(rows, project.SHADER_TARGET), optimize: false };
   assert.match(project.manifest(rows, shader), /env  = "vulkan1\.3"/);
   assert.match(project.manifest(rows, shader), /kind    = "module"/);
-  assert.deepEqual(project.command(shader, "build"), ["build", ".", "-t", "vulkan-spirv", "-p", "debug", "--emit", "exe", "--emit", "ir"]);
-  assert.deepEqual(project.command(shader, "check"), ["check", ".", "-t", "vulkan-spirv", "-p", "debug"]);
-  // wasm and spir-v write no masc listing, so a build never asks them for one
+  assert.deepEqual(project.command(rows, shader, "build"), ["build", ".", "-t", "vulkan-spirv", "-p", "debug", "--emit", "exe", "--emit", "ir"]);
+  assert.deepEqual(project.command(rows, shader, "check"), ["check", ".", "-t", "vulkan-spirv", "-p", "debug"]);
+  // a target whose row lists no asm view is never asked for a masc listing
   const program = { target: project.resolveTarget(rows), optimize: true };
-  assert.deepEqual(project.command(program, "build"), ["build", ".", "-t", "wasi-wasm32", "-p", "release", "--emit", "exe", "--emit", "ir-opt"]);
-  assert.deepEqual([project.unlisted(cpu.target), project.unlisted(shader.target), project.unlisted(program.target)], [null, "spirv", "wasm"]);
+  assert.deepEqual(project.command(rows, program, "build"), ["build", ".", "-t", "wasi-wasm32", "-p", "release", "--emit", "exe", "--emit", "ir-opt"]);
+  assert.deepEqual([cpu, shader, program].map((s) => project.hasView(rows, s.target, "asm")), [true, false, false]);
   assert.deepEqual([project.execution(cpu.target), project.execution(shader.target), project.execution(project.resolveTarget(rows))], [null, "shader", "program"]);
   const dynamic = { target: project.resolveTarget(rows, { sys: "linux", arch: "x86_64", env: "gnu", linkage: "dynamic" }), optimize: true };
   assert.match(project.manifest(rows, dynamic), /linkage = "dynamic"/);
@@ -214,10 +229,10 @@ test("every target the catalog lists yields a manifest the compiler accepts", ne
     const target = project.resolveTarget(info.targets, { sys: row.sys, arch: row.arch });
     const report = await getCompiler().check({ files: { "main.mach": "pub fun one() i64 {\n    ret 1;\n}\n" }, settings: { target, optimize: true } });
     assert.equal(report.ok, true, row.name + ": " + JSON.stringify(report.diagnostics.map((d) => d.message)) + report.stray);
-    // every instruction set the selector suggests is one the architecture
-    // spells. whether it holds what the row's default abi needs is the user's
-    // combination to make, and the compiler's to refuse
-    for (const isa of project.ISA_PRESETS[row.arch] || []) {
+    // every instruction set the selector offers is one the compiler accepts
+    // for the target. whether it holds what the row's default abi needs is the
+    // user's combination to make, and the compiler's to refuse
+    for (const isa of row.isa.map((c) => c.name)) {
       const tuned = await getCompiler().check({ files: { "main.mach": "pub fun one() i64 {\n    ret 1;\n}\n" }, settings: { target: Object.assign({}, target, { isa }), optimize: true } });
       for (const d of tuned.diagnostics) { assert.match(d.message, /calling convention/, row.name + " " + isa); }
     }
