@@ -477,7 +477,9 @@ pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.
         text.put(?b, llms_health);
         text.put(?b, bench_health);
         text.put_str(?b, "mach_version ");
-        text.put(?b, deploy.built(state.deployer));
+        val built: view.View = deploy.built(state.deployer);
+        if (built.len == 0) { text.put_str(?b, "none"); }
+        or                  { text.put(?b, built); }
         text.put_byte(?b, '\n');
         if (pass == 0 && !arena_text(request_context, ?b)) {
             ret handler.fail(internal("storage was refused"));
@@ -617,8 +619,13 @@ fun hook_read(state: *State, request_context: *context.Context, current: raw.Ope
         text.text("{\"error\":\"no refresh can be queued now\"}\n"));
 }
 
+fun any_key(ctx: ptr, key: contracts.SecretBytes) bool {
+    ret true;
+}
+
 # POST /hooks/ecosystem: github's push webhook from mach-ecosystem, which
-# refreshes the catalog now
+# refreshes the catalog now. with no webhook secret granted the route is off
+# and answers as an unknown one, so no unsigned request is ever taken
 pub fun hook(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.Result {
     @slot = nil;
     val state:   *State           = ctx::*State;
@@ -626,6 +633,11 @@ pub fun hook(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.Re
     val arena:   *A.Allocator     = arena_of(request_context);
     if (state == nil || request == nil || request.body == nil || arena == nil) {
         ret handler.fail(internal("the request is unavailable"));
+    }
+    if (laurel_secret.borrow(state.secrets, text.text("webhook"), any_key, nil)
+        == laurel_secret.BORROW_MISSING) {
+        ret respond(request_context, 404, "application/json",
+            text.text("{\"error\":\"the webhook is off\"}\n"));
     }
     val allocated: res[*HookWork, A.Error] = A.zallocate[HookWork](arena, 1);
     if (sel allocated.err) { ret handler.fail(internal("body storage was refused")); }

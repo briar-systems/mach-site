@@ -59,6 +59,8 @@ pub rec Client {
     redirects:  usize;
     target:     [URL_BYTES]u8;
     target_len: usize;
+    # whether the absence of the github token was logged
+    tokenless: bool;
     # the status or the exchange's cause of the last request that failed
     cause:  u64;
     detail: [DETAIL_BYTES]u8;
@@ -110,12 +112,29 @@ fun clear_auth(client: *Client) {
 # ret:      whether the client was made
 pub fun make(client: *Client, name: str, secrets: laurel_secret.Source, request: *u8,
     request_bytes: usize, response: *u8, response_bytes: usize) bool {
-    client.name    = name;
-    client.secrets = secrets;
-    client.follows = false;
+    client.name      = name;
+    client.secrets   = secrets;
+    client.follows   = false;
+    client.tokenless = false;
     clear_auth(client);
+    # said at start, so a refresh that fails before it needs the token says it too
+    if (laurel_secret.borrow(secrets, text.text("github"), any_token, nil)
+        == laurel_secret.BORROW_MISSING) { tokenless(client); }
     ret outbound.make_exchange(?client.exchange, request, request_bytes, response,
         response_bytes, ?client.items[0], FIELD_ITEMS, field.limits(FIELD_ITEMS, 65536, 128, 16384));
+}
+
+fun any_token(ctx: ptr, secret: contracts.SecretBytes) bool {
+    ret true;
+}
+
+# logs once that no github token is granted
+fun tokenless(client: *Client) {
+    if (client.tokenless) { ret; }
+    client.tokenless = true;
+    print.eprint("site: no github token is granted, so the ");
+    print.eprint(client.name);
+    print.eprintln(" refresh reads github without one");
 }
 
 fun use_token(ctx: ptr, secret: contracts.SecretBytes) bool {
@@ -124,15 +143,22 @@ fun use_token(ctx: ptr, secret: contracts.SecretBytes) bool {
         text.text("bearer "), secret, ?client.auth[0], AUTH_BYTES);
 }
 
-# stages the request's headers: `first`, then the token when it carries one
+# stages the request's headers: `first`, then the token when it carries one.
+# with no token granted the request goes without, as github answers an
+# anonymous one within a lower rate limit, and that is logged once
 fun stage(client: *Client, request: *outbound.Request, first: field.Field, token: bool) bool {
     clear_auth(client);
     client.headers[0] = first;
     var count: usize = 1;
     if (token) {
-        if (laurel_secret.borrow(client.secrets, text.text("github"), use_token,
-            client::ptr) != laurel_secret.BORROW_OK) { ret false; }
-        count = 2;
+        val borrowed: laurel_secret.Status = laurel_secret.borrow(client.secrets,
+            text.text("github"), use_token, client::ptr);
+        if (borrowed == laurel_secret.BORROW_OK) {
+            count            = 2;
+            client.tokenless = false;
+        }
+        or (borrowed == laurel_secret.BORROW_MISSING) { tokenless(client); }
+        or                                            { ret false; }
     }
     request.headers      = ?client.headers[0];
     request.header_count = count;
