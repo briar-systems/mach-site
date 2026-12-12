@@ -997,7 +997,7 @@ fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usiz
     for (ci < col_count) {
         val tm: compare.Mean = compare.pair_mean(data, cols[ci], base, tier, opt[usize].none{});
         if (tm.n != 0 && (!foot_has || tm.value < foot_min)) { foot_min = tm.value; }
-        if (tm.n != 0) { foot_has = true; }
+        if (tm.n != 0)                                       { foot_has = true; }
         ci = ci + 1;
     }
     ci = 0;
