@@ -97,11 +97,14 @@ function model(doc) {
   const titles = new Map(records.map((r) => [r.lang, r.title]));
   const runs = [...new Set(records.map((r) => r.run))];
   const byRun = [...records].sort((a, b) => runs.indexOf(a.run) - runs.indexOf(b.run));
-  const langs = [
-    reference,
-    subject,
-    ...new Set(byRun.map((r) => r.lang).filter((l) => l !== reference && l !== subject)),
-  ];
+  // the page's language order, then any other language in the order the records first hold it
+  const ORDER = ["c", "mach", "cpp", "rust", "zig", "go", "hare"];
+  const firstSeen = [...new Set(byRun.map((r) => r.lang))];
+  const rank = (l) => (ORDER.includes(l) ? ORDER.indexOf(l) : ORDER.length + firstSeen.indexOf(l));
+  const langs = [...firstSeen].sort((a, b) => rank(a) - rank(b));
+  // the column a language's overview header names: its reference column, else its first
+  const shown = new Map(langs.map((l) => [l, byRun.find((r) => r.lang === l && r.reference) || byRun.find((r) => r.lang === l)]));
+  const short = (r) => (r.label && r.label.toLowerCase() !== r.title.toLowerCase() ? r.label : r.variant);
   const times = new Map(records.map((r) => [`${r.run}|${r.lang}|${r.variant}|${r.kernel}`, r.absent ? null : r.ns]));
   const columns = [...new Set(records.map((r) => `${r.run}|${r.lang}|${r.variant}`))].map((c) => c.split("|"));
   const kernels = [...new Map(records.map((r) => [r.kernel, r])).values()];
@@ -117,7 +120,7 @@ function model(doc) {
       .map(([a, b]) => Math.log(a / b));
     return logs.length ? Math.exp(logs.reduce((x, y) => x + y, 0) / logs.length) : null;
   }
-  return { subject, reference, langs, titles, runs, columns, kernels, times, refCol, mean };
+  return { subject, reference, langs, shown, short, titles, runs, columns, kernels, times, refCol, mean };
 }
 
 function checkOverview(page, doc) {
@@ -129,13 +132,14 @@ function checkOverview(page, doc) {
   const payload = JSON.parse(jsonMatch[1]);
   assert.equal(payload.runs.length, m.runs.length);
   assert.equal(payload.kernels.length, m.kernels.length);
-  // language columns appear in reference, subject, peers order, each with the
-  // mark the page's sprite holds for its key
+  // language columns appear in the page's language order, each header two lines:
+  // the title, then its column's compiler and flags, the reference's tagged (ref)
+  assert.ok(!page.includes("#lang-") && !page.includes("id=\"lang-"), "no language marks");
   let at = 0;
   for (const lang of m.langs) {
-    assert.ok(page.includes(`<symbol id="lang-${lang}" `), `the sprite holds ${lang}'s mark`);
-    const icon = `<svg class="perf-lang-icon" aria-hidden="true"><use href="#lang-${lang}" /></svg>`;
-    const hdr = `<span class="perf-col-title">${icon}${m.titles.get(lang)}</span>`;
+    const col = m.shown.get(lang);
+    const sub = m.short(col) + (col.reference ? " (ref)" : "");
+    const hdr = `<th scope="col" class="perf-lang-col${lang === m.subject ? " is-subject" : col.reference ? " is-base" : ""}"><span class="perf-col-title">${m.titles.get(lang)}</span><span class="perf-col-sub">${sub}</span></th>`;
     const found = page.indexOf(hdr, at);
     assert.ok(found > at, `${lang} column header in order`);
     at = found;
@@ -188,10 +192,18 @@ function checkKernel(page, m, run, lang, variant, kernel, baseCol) {
   const base = baseCol || m.refCol(run);
   const mine = m.times.get(`${run}|${lang}|${variant}|${kernel}`);
   const ref = m.times.get(`${base.join("|")}|${kernel}`);
-  const us = (ns) => `${fixed(ns / 1000).slice(0, -1)} us`;
+  // three significant figures, in the unit that suits it
+  const time = (ns) => {
+    const units = [" ns", " us", " ms", " s"];
+    let v = ns;
+    let u = 0;
+    for (; v >= 999.5 && u < units.length - 1; u++) { v /= 1000; }
+    const places = v >= 99.95 ? 0 : v >= 9.995 ? 1 : 2;
+    return (Math.floor(v * 10 ** places + 0.5) / 10 ** places).toFixed(places) + units[u];
+  };
   assert.ok(page.includes(`<th scope="row" class="perf-sticky">${kernel}</th>`), `kernel row ${kernel}`);
-  assert.ok(page.includes(`<span class="perf-cell-time">${us(mine)}</span><span class="perf-cell-ratio">${fixed(mine / ref)}</span>`),
-    `${kernel} ${lang} ${us(mine)} ${fixed(mine / ref)}`);
+  assert.ok(page.includes(`<span class="perf-cell-time">${time(mine)}</span><span class="perf-cell-ratio">${fixed(mine / ref)}</span>`),
+    `${kernel} ${lang} ${time(mine)} ${fixed(mine / ref)}`);
 }
 
 test("the languages fixture is marked fabricated and holds several languages", () => {
@@ -260,7 +272,7 @@ test("every measured language is shown side by side, with partial coverage and a
   await publish("v0.6.3", "languages");
   const page = (await get("/performance/")).body;
   const m = checkOverview(page, LANGUAGES);
-  assert.deepEqual(m.langs, ["c", "mach", "rust", "go", "zig"]);
+  assert.deepEqual(m.langs, ["c", "mach", "rust", "zig", "go"]);
   // zig was measured on one of two runs, so its cross-run geomean covers that run and says so
   assert.ok(page.includes('<span class="perf-ov-cov">1/2 runs</span>'), "partial coverage is stated honestly");
   const linux = (await get(`/performance/?run=${encodeURIComponent(GCC)}`)).body;
@@ -268,4 +280,21 @@ test("every measured language is shown side by side, with partial coverage and a
   checkKernel(linux, m, GCC, "rust", "release", "result_chain");
   checkKernel(linux, m, GCC, "zig", "ReleaseFast", "result_chain");
   assert.ok(linux.includes('title="not expressible in Go">n/a</span>'), "go's absent kernel is marked");
+  // the benchmark table leads with the baseline and its language's other variant, then the page's language order
+  const heads = [...linux.match(/<table class="perf-bench-table".*?<\/thead>/)[0].matchAll(/<span class="perf-col-title">([^<]*)<\/span><span class="perf-col-sub">([^<]*)<\/span>/g)].map((h) => `${h[1]} ${h[2]}`);
+  assert.deepEqual(heads, ["C cc -O3 (1.00x)", "C cc -O2", "mach release", "Rust cargo --release", "Zig zig -O ReleaseFast", "Go go build"]);
+  // every group row stars its lowest geomean, as the geomean row does
+  const groups = [...linux.matchAll(/<tr class="perf-grp-row" data-group="[^"]*">(.*?)<\/tr>/g)].map((g) => g[1]);
+  assert.ok(groups.length > 1, "the tables have group rows");
+  for (const row of groups) {
+    const vals = [...row.matchAll(/<td class="perf-grp-val( is-best)?">([^<]*)<\/td>/g)];
+    const nums = vals.filter((v) => v[2] !== "-").map((v) => parseFloat(v[2]));
+    const best = Math.min(...nums);
+    // printed values are rounded, so the bounds allow one hundredth either way
+    vals.filter((v) => v[2] !== "-").forEach((v) => {
+      const value = parseFloat(v[2]);
+      if (value === best) { assert.ok(v[1], `the group's lowest ${v[2]} is starred`); }
+      if (value > best * 1.005 + 0.01) { assert.ok(!v[1], `${v[2]} is not starred`); }
+    });
+  }
 });

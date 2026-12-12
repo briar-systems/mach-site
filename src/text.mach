@@ -110,20 +110,26 @@ pub fun put_fixed(b: *Buf, value: f64, places: u64) {
     }
 }
 
-# a time in nanoseconds in the unit that suits it, as 8.38 us
+# a time in nanoseconds to three significant figures in the unit that suits it, as 8.38 us
 pub fun put_duration(b: *Buf, ns: f64) {
-    if (ns < 1000.0) {
-        put_fixed(b, ns, 1);
-        put_str(b, " ns");
-        ret;
+    var value: f64 = ns;
+    var unit:  str = " ns";
+    if (value >= 999.5) {
+        value = value / 1000.0;
+        unit  = " us";
     }
-    if (ns < 1000000.0) {
-        put_fixed(b, ns / 1000.0, 2);
-        put_str(b, " us");
-        ret;
+    if (value >= 999.5) {
+        value = value / 1000.0;
+        unit  = " ms";
     }
-    put_fixed(b, ns / 1000000.0, 2);
-    put_str(b, " ms");
+    if (value >= 999.5) {
+        value = value / 1000.0;
+        unit  = " s";
+    }
+    if (value >= 99.95) { put_fixed(b, value, 0); }
+    or (value >= 9.995) { put_fixed(b, value, 1); }
+    or                  { put_fixed(b, value, 2); }
+    put_str(b, unit);
 }
 
 # text as html character data or a quoted attribute value
@@ -378,13 +384,17 @@ test parse_timestamp__github_forms {
 }
 
 test put_fixed__rounds_half_up {
-    var storage: [32]u8;
-    var b:       Buf = buf(?storage[0], 32);
+    var storage: [64]u8;
+    var b:       Buf = buf(?storage[0], 64);
     put_fixed(?b, 1.03125, 2);
     put_byte(?b, ' ');
     put_fixed(?b, 0.096, 2);
     put_byte(?b, ' ');
     put_duration(?b, 8380.0);
-    if (!same(written(?b), text("1.03 0.10 8.38 us"))) { ret 1; }
+    put_byte(?b, ' ');
+    put_duration(?b, 123456.0);
+    put_byte(?b, ' ');
+    put_duration(?b, 999.7);
+    if (!same(written(?b), text("1.03 0.10 8.38 us 123 us 1.00 us"))) { ret 1; }
     ret 0;
 }

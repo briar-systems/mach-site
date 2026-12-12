@@ -25,27 +25,6 @@
     return node;
   }
 
-  // the language's mark when the page's sprite holds a #lang-<key> symbol, as the server decides
-  function langIcon(lang) {
-    if (!lang || !document.getElementById("lang-" + lang)) { return null; }
-    var ns = "http://www.w3.org/2000/svg";
-    var svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("class", "perf-lang-icon");
-    svg.setAttribute("aria-hidden", "true");
-    var use = document.createElementNS(ns, "use");
-    use.setAttribute("href", "#lang-" + lang);
-    svg.appendChild(use);
-    return svg;
-  }
-
-  function titled(cls, lang, title) {
-    var span = el("span", cls);
-    var icon = langIcon(lang);
-    if (icon) { span.appendChild(icon); }
-    span.appendChild(document.createTextNode(title));
-    return span;
-  }
-
   function formatTarget(target) {
     var idx = target.indexOf("-");
     if (idx < 0) { return target; }
@@ -69,9 +48,12 @@
   function formatTime(ns) {
     if (ns === -1) { return "n/a"; }
     if (ns == null || ns <= 0) { return "-"; }
-    if (ns < 1000) { return fixed(ns, 1) + " ns"; }
-    if (ns < 1000000) { return fixed(ns / 1000, 2) + " us"; }
-    return fixed(ns / 1000000, 2) + " ms";
+    // three significant figures, as the server's text.put_duration prints
+    var units = [" ns", " us", " ms", " s"];
+    var v = ns;
+    var u = 0;
+    for (; v >= 999.5 && u < units.length - 1; u++) { v /= 1000; }
+    return fixed(v, v >= 99.95 ? 0 : v >= 9.995 ? 1 : 2) + units[u];
   }
 
   function labelDiffers(col) {
@@ -140,17 +122,27 @@
     return best;
   }
 
-  function orderedCols(data, run, baseIdx) {
-    var out = [baseIdx];
-    var pass, c;
-    for (pass = 0; pass < 2; pass++) {
-      for (c = 0; c < run.cols.length; c++) {
-        if (c === baseIdx) { continue; }
-        var isSubj = data.subject && run.cols[c].lang === data.subject;
-        if ((pass === 0 && isSubj) || (pass === 1 && !isSubj)) { out.push(c); }
-      }
+  // a language's place left to right: data.langs comes in the server's order, compare.LANG_ORDER
+  function langRank(data, lang) {
+    for (var i = 0; i < data.langs.length; i++) {
+      if (data.langs[i].lang === lang) { return i; }
     }
-    return out;
+    return data.langs.length;
+  }
+
+  // the base first, its language's other variants next, then the rest in language order
+  function orderedCols(data, run, baseIdx) {
+    var baseLang = run.cols[baseIdx].lang;
+    var same = [];
+    var rest = [];
+    for (var c = 0; c < run.cols.length; c++) {
+      if (c === baseIdx) { continue; }
+      (run.cols[c].lang === baseLang ? same : rest).push(c);
+    }
+    rest.sort(function (a, b) {
+      return langRank(data, run.cols[a].lang) - langRank(data, run.cols[b].lang) || a - b;
+    });
+    return [baseIdx].concat(same, rest);
   }
 
   function colsBySpeed(data, run, baseIdx, tier) {
@@ -384,10 +376,8 @@
         else if (l.reference) { cls += " is-base"; }
         var th = el("th", cls);
         th.scope = "col";
-        th.appendChild(titled("perf-col-title", l.lang, l.title));
-        if (l.reference) {
-          th.appendChild(el("span", "perf-col-sub", shortLabel(l) + " (ref)"));
-        }
+        th.appendChild(el("span", "perf-col-title", l.title));
+        th.appendChild(el("span", "perf-col-sub", shortLabel(l) + (l.reference ? " (ref)" : "")));
         headRow.appendChild(th);
       });
       thead.appendChild(headRow);
@@ -525,7 +515,7 @@
         var rowCls = "perf-bar-row" + (isSubj ? " is-subject" : s.idx === baseIdx ? " is-base" : "");
         var row = el("div", rowCls);
         var who = el("div", "perf-bar-who");
-        who.appendChild(titled("perf-bar-lang", col.lang, col.title));
+        who.appendChild(el("span", "perf-bar-lang", col.title));
         who.appendChild(el("span", "perf-bar-var", shortLabel(col)));
         row.appendChild(who);
 
@@ -675,7 +665,7 @@
         var isSubj = data.subject && col.lang === data.subject;
         var th = el("th", "perf-col-head" + (isSubj ? " is-subject" : ci === baseIdx ? " is-base" : ""));
         th.scope = "col";
-        th.appendChild(titled("perf-col-title", col.lang, col.title));
+        th.appendChild(el("span", "perf-col-title", col.title));
         th.appendChild(el("span", "perf-col-sub", shortLabel(col) + (ci === baseIdx ? " (1.00x)" : "")));
         htr.appendChild(th);
       });
@@ -757,9 +747,12 @@
           var gth = el("th", "perf-sticky", grp.name);
           gth.scope = "row";
           gtr.appendChild(gth);
-          cols.forEach(function (ci) {
-            var gm = pairMean(data, run, ci, baseIdx, tier, gi);
-            gtr.appendChild(el("td", "perf-grp-val", gm.n > 0 ? formatRatio(gm.value) : "-"));
+          // the group's lowest geomean is starred, as the geomean row's is
+          var gms = cols.map(function (ci) { return pairMean(data, run, ci, baseIdx, tier, gi); });
+          var gmin = Math.min.apply(null, gms.filter(function (gm) { return gm.n > 0; }).map(function (gm) { return gm.value; }));
+          gms.forEach(function (gm) {
+            var best = gm.n > 0 && gm.value <= gmin * 1.005;
+            gtr.appendChild(el("td", "perf-grp-val" + (best ? " is-best" : ""), gm.n > 0 ? formatRatio(gm.value) : "-"));
           });
           tbody.appendChild(gtr);
           inGroup.forEach(function (ki) { appendKernelRow(ki, grp.name); });
