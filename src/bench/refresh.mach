@@ -1,0 +1,418 @@
+# the performance refresh: a hedge background task that serves mach-bench's
+# latest published results
+#
+# each run asks github for mach-bench's latest release. when its tag differs
+# from the release being served, the run downloads the release's results.json
+# asset, following the redirect github answers with to the asset's storage,
+# reduces it to a snapshot (site.bench.snapshot) and publishes that. a run
+# that fails publishes nothing and leaves the current snapshot in place, and
+# until one succeeds there is none.
+#
+# only the api request carries the github token. the asset is public, and its
+# storage host is never handed the token.
+#
+# runs are single-flight, as the catalog's and the llms files' are. every step
+# is non-blocking, and the run's state lives here, reset whenever a new run
+# begins.
+
+use crypto.contracts;
+use hedge.clock;
+use hedge.outbound;
+use hedge.service;
+use hedge_task: hedge.task;
+use http.core.field;
+use http.core.method;
+use json.error;
+use json.parse;
+use json_value:    json.value;
+use laurel_secret: laurel.secret;
+use site.bench.snapshot;
+use site.text;
+use A: std.allocator;
+use std.allocator.fixed;
+use std.print;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.char.char;
+use std.types.error.err;
+use std.types.option.opt;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.str;
+use std.types.view;
+
+val TIMEOUT_NS: u64 = 300000000000;
+
+# the release asset the page is drawn from
+val ASSET_NAME: str = "results.json";
+
+# a signed storage url runs near a kilobyte
+val URL_BYTES:      usize = 4096;
+val REQUEST_BYTES:  usize = 16384;
+val RESPONSE_BYTES: usize = 8388608;
+# a parse of results.json takes about twelve times its size
+val ARENA_BYTES:   usize = 33554432;
+val AUTH_BYTES:    usize = 512;
+val FIELD_ITEMS:   usize = 64;
+val TAG_BYTES:     usize = 64;
+val MOMENT_BYTES:  usize = 32;
+val MAX_REDIRECTS: usize = 4;
+
+val SLOT_COUNT: usize = 3;
+val SLOT_BYTES: usize = 4194304;
+val SLOT_WORDS: usize = 524288;
+
+val PHASE_START:    u8 = 0;
+val PHASE_RELEASE:  u8 = 1;
+val PHASE_DOWNLOAD: u8 = 2;
+
+pub rec Refresher {
+    # set once when the task is registered
+    release_url:     [URL_BYTES]u8;
+    release_url_len: usize;
+    secrets:         laurel_secret.Source;
+    facility:        *hedge_task.Tasks;
+    handle:          hedge_task.Handle;
+    registered:      bool;
+    slots:           [SLOT_COUNT * SLOT_WORDS]u64;
+    # the release being served, which only the task reads and writes
+    served:     [TAG_BYTES]u8;
+    served_len: usize;
+    # the run in flight
+    sequence:      u64;
+    phase:         u8;
+    redirects:     usize;
+    exchange:      outbound.Exchange;
+    request:       [REQUEST_BYTES]u8;
+    response:      [RESPONSE_BYTES]u8;
+    items:         [FIELD_ITEMS]field.Field;
+    headers:       [2]field.Field;
+    auth:          [AUTH_BYTES]u8;
+    authorized:    bool;
+    target:        [URL_BYTES]u8;
+    target_len:    usize;
+    tag:           [TAG_BYTES]u8;
+    tag_len:       usize;
+    published:     [MOMENT_BYTES]u8;
+    published_len: usize;
+    page:          [URL_BYTES]u8;
+    page_len:      usize;
+    detail:        [256]u8;
+    heap:          A.Allocator;
+    heap_state:    fixed.FixedState;
+    arena:         [ARENA_BYTES]u8;
+}
+
+# where the results come from
+pub rec Settings {
+    # mach-bench's latest release in github's rest api
+    release_url: view.View;
+    # how often it is read: a release shows up within a period of being published
+    period_seconds: u64;
+}
+
+fun done() service.Step {
+    ret service.Step{status: service.STEP_DONE, detail: view.view(nil, 0)};
+}
+
+fun pending() service.Step {
+    ret service.Step{status: service.STEP_PENDING, detail: view.view(nil, 0)};
+}
+
+fun clear_auth(refresher: *Refresher) {
+    var i: usize = 0;
+    for (i < AUTH_BYTES) {
+        refresher.auth[i] = 0;
+        i                 = i + 1;
+    }
+    refresher.authorized = false;
+}
+
+# ends the run as failed, logging why. the detail is copied into the
+# refresher, which outlives the step
+fun failed(refresher: *Refresher, reason: str, cause: u64) service.Step {
+    clear_auth(refresher);
+    var b: text.Buf = text.buf(?refresher.detail[0], 255);
+    text.put_str(?b, reason);
+    if (cause != 0) {
+        text.put_str(?b, " (cause ");
+        text.put_u64(?b, cause);
+        text.put_byte(?b, ')');
+    }
+    var length: usize = b.len;
+    if (length > 255) { length = 255; }
+    refresher.detail[length] = 0;
+    print.eprint("site: performance refresh failed: ");
+    print.eprintln((?refresher.detail[0])::str);
+    refresher.phase = PHASE_START;
+    ret service.Step{status: service.STEP_FAILED,
+        detail: view.view((?refresher.detail[0])::*char, length)};
+}
+
+fun copy_into(output: *u8, capacity: usize, value: view.View) usize {
+    if (value.len >= capacity) { ret 0; }
+    var i: usize = 0;
+    for (i < value.len) {
+        output[i] = value.data[i]::u8;
+        i         = i + 1;
+    }
+    output[value.len] = 0;
+    ret value.len;
+}
+
+fun stored(storage: *u8, length: usize) view.View {
+    ret view.view(storage::*char, length);
+}
+
+# the snapshot the task publishes, read by any thread without waiting
+pub fun read(refresher: *Refresher, lease: *hedge_task.Lease) bool {
+    if (refresher == nil || !refresher.registered) { ret false; }
+    ret hedge_task.read(refresher.facility, refresher.handle, lease) == hedge_task.STATUS_OK;
+}
+
+pub fun release(refresher: *Refresher, lease: *hedge_task.Lease) {
+    hedge_task.release(refresher.facility, lease);
+}
+
+# registers the refresh task with the facility and asks for its first run
+# ---
+# refresher: storage, live and in place until the process has stopped
+# facility:  the task facility the process hands hedge
+# settings:  where mach-bench's releases are read from
+# secrets:   the application's secrets, which grant `github`
+# ret:       whether the task was registered
+pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Settings,
+    secrets: laurel_secret.Source) bool {
+    if (refresher == nil || facility == nil || refresher.registered) { ret false; }
+    refresher.release_url_len = copy_into(?refresher.release_url[0], URL_BYTES,
+        settings.release_url);
+    if (refresher.release_url_len == 0)                                  { ret false; }
+    if (settings.period_seconds == 0 || settings.period_seconds > 86400) { ret false; }
+    refresher.secrets    = secrets;
+    refresher.facility   = facility;
+    refresher.phase      = PHASE_START;
+    refresher.sequence   = 0;
+    refresher.served_len = 0;
+    val made: err[A.Error] = fixed.make(?refresher.heap, ?refresher.heap_state,
+        ?refresher.arena[0], ARENA_BYTES);
+    if (sel made.err) { ret false; }
+    if (!outbound.make_exchange(?refresher.exchange, ?refresher.request[0], REQUEST_BYTES,
+        ?refresher.response[0], RESPONSE_BYTES, ?refresher.items[0], FIELD_ITEMS,
+        field.limits(FIELD_ITEMS, 65536, 128, 16384))) { ret false; }
+    var spec: hedge_task.Spec = hedge_task.Spec{name: text.text("performance"),
+        state:      refresher::ptr, step: step, period_ns: settings.period_seconds * 1000000000,
+        timeout_ns: TIMEOUT_NS, slots: (?refresher.slots[0])::*u8, slot_bytes: SLOT_BYTES,
+        slot_count: SLOT_COUNT};
+    if (hedge_task.register(facility, ?spec, ?refresher.handle) != hedge_task.STATUS_OK) {
+        ret false;
+    }
+    refresher.registered = true;
+    hedge_task.trigger(facility, refresher.handle);
+    ret true;
+}
+
+fun use_token(ctx: ptr, secret: contracts.SecretBytes) bool {
+    val refresher: *Refresher = ctx::*Refresher;
+    refresher.authorized = outbound.secret_header(?refresher.headers[1],
+        text.text("authorization"), text.text("bearer "), secret, ?refresher.auth[0],
+        AUTH_BYTES);
+    ret refresher.authorized;
+}
+
+# begins a GET of the url in `target`. the api request asks for github's json
+# with the github token, and a download carries neither
+fun begin_get(refresher: *Refresher, run: *hedge_task.Run, api: bool) bool {
+    clear_auth(refresher);
+    var count: usize = 1;
+    if (api) {
+        if (laurel_secret.borrow(refresher.secrets, text.text("github"), use_token,
+            refresher::ptr) != laurel_secret.BORROW_OK) { ret false; }
+        count                = 2;
+        refresher.headers[0] = field.Field{name: text.text("accept"),
+            value: text.text("application/vnd.github+json"), sensitive: false};
+    }
+    or {
+        refresher.headers[0] = field.Field{name: text.text("accept"), value: text.text("*/*"),
+            sensitive: false};
+    }
+    var request: outbound.Request = outbound.request(method.GET,
+        stored(?refresher.target[0], refresher.target_len));
+    request.headers      = ?refresher.headers[0];
+    request.header_count = count;
+    ret hedge_task.begin(run, ?refresher.exchange, request) != outbound.INVALID;
+}
+
+# the exchange's progress: 1 answered, 0 still pending, -1 failed
+fun settle(refresher: *Refresher) i64 {
+    val polled: outbound.Status = outbound.poll(?refresher.exchange, clock.instant());
+    if (polled == outbound.PENDING) { ret 0; }
+    if (polled != outbound.OK)      { ret -1; }
+    ret 1;
+}
+
+fun find(value: *json_value.Value, name: str) *json_value.Value {
+    if (value == nil || value.kind != json_value.OBJECT) { ret nil; }
+    val found: opt[*json_value.Value] = json_value.value_find(value, name);
+    if (sel found.none) { ret nil; }
+    ret found.some;
+}
+
+fun raw(value: *json_value.Value) view.View {
+    if (value == nil || value.kind != json_value.STRING) { ret view.view(nil, 0); }
+    ret view.view(value.str_val::*char, value.str_len);
+}
+
+fun start_run(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+    outbound.set_user_agent(outbound.client(run.loop), text.text("machlang.org"));
+    refresher.target_len = copy_into(?refresher.target[0], URL_BYTES,
+        stored(?refresher.release_url[0], refresher.release_url_len));
+    if (!begin_get(refresher, run, true)) {
+        ret failed(refresher, "mach-bench's latest release could not be requested", 0);
+    }
+    refresher.phase = PHASE_RELEASE;
+    ret pending();
+}
+
+# the release's tag, when it was published, its page and its results asset,
+# into the refresher
+fun take_latest(refresher: *Refresher, release: *json_value.Value) bool {
+    refresher.tag_len       = copy_into(?refresher.tag[0], TAG_BYTES, raw(find(release, "tag_name")));
+    refresher.published_len = copy_into(?refresher.published[0], MOMENT_BYTES,
+        raw(find(release, "published_at")));
+    refresher.page_len   = copy_into(?refresher.page[0], URL_BYTES, raw(find(release, "html_url")));
+    refresher.target_len = 0;
+    val assets: *json_value.Value = find(release, "assets");
+    if (refresher.tag_len == 0 || assets == nil || assets.kind != json_value.ARRAY) { ret false; }
+    var i: usize = 0;
+    for (i < assets.count) {
+        val asset: *json_value.Value = ?assets.children[i];
+        if (text.same(raw(find(asset, "name")), text.text(ASSET_NAME))) {
+            refresher.target_len = copy_into(?refresher.target[0], URL_BYTES,
+                raw(find(asset, "browser_download_url")));
+        }
+        i = i + 1;
+    }
+    ret true;
+}
+
+fun take_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+    val progress: i64 = settle(refresher);
+    if (progress == 0) { ret pending(); }
+    if (progress < 0) {
+        val cause: u64 = outbound.cause(?refresher.exchange)::u64;
+        outbound.finish(?refresher.exchange);
+        ret failed(refresher, "mach-bench's latest release could not be fetched", cause);
+    }
+    val code: u64 = outbound.response(?refresher.exchange).status::u64;
+    if (code != 200) {
+        outbound.finish(?refresher.exchange);
+        ret failed(refresher, "mach-bench's latest release could not be fetched", code);
+    }
+    fixed.reset(?refresher.heap_state);
+    val body:   view.View                              = outbound.response(?refresher.exchange).body;
+    val parsed: res[json_value.Value, error.JsonError] = parse.parse(body.data::*u8, body.len,
+        ?refresher.heap);
+    var found: bool = false;
+    if (sel parsed.ok) {
+        var root: json_value.Value = parsed.ok;
+        found = take_latest(refresher, ?root);
+    }
+    outbound.finish(?refresher.exchange);
+    fixed.reset(?refresher.heap_state);
+    clear_auth(refresher);
+    if (!found) { ret failed(refresher, "mach-bench's latest release has no tag", 0); }
+    if (text.same(stored(?refresher.tag[0], refresher.tag_len),
+        stored(?refresher.served[0], refresher.served_len))) {
+        refresher.phase = PHASE_START;
+        ret done();
+    }
+    if (refresher.target_len == 0) {
+        ret failed(refresher, "mach-bench's latest release has no results.json", 0);
+    }
+    refresher.redirects = 0;
+    if (!begin_get(refresher, run, false)) {
+        ret failed(refresher, "results.json could not be requested", 0);
+    }
+    refresher.phase = PHASE_DOWNLOAD;
+    ret pending();
+}
+
+fun redirected(code: u64) bool {
+    ret code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+}
+
+# takes the download, following a redirect to the asset's storage
+fun take_download(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+    val progress: i64 = settle(refresher);
+    if (progress == 0) { ret pending(); }
+    if (progress < 0) {
+        val cause: u64 = outbound.cause(?refresher.exchange)::u64;
+        outbound.finish(?refresher.exchange);
+        ret failed(refresher, "results.json could not be fetched", cause);
+    }
+    val code: u64 = outbound.response(?refresher.exchange).status::u64;
+    if (code == 200) { ret publish(refresher, run); }
+    if (!redirected(code) || refresher.redirects == MAX_REDIRECTS) {
+        outbound.finish(?refresher.exchange);
+        ret failed(refresher, "results.json could not be fetched", code);
+    }
+    val location: *field.Field = field.find_first(outbound.response(?refresher.exchange).fields,
+        text.text("location"));
+    var next: usize = 0;
+    if (location != nil) {
+        next = copy_into(?refresher.target[0], URL_BYTES, location.value);
+    }
+    outbound.finish(?refresher.exchange);
+    if (next == 0) { ret failed(refresher, "results.json redirects nowhere", code); }
+    refresher.target_len = next;
+    refresher.redirects  = refresher.redirects + 1;
+    if (!begin_get(refresher, run, false)) {
+        ret failed(refresher, "results.json's redirect could not be followed", 0);
+    }
+    ret pending();
+}
+
+# reduces the downloaded results to a snapshot and publishes it
+fun publish(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+    var draft: hedge_task.Draft;
+    if (hedge_task.draft(run, ?draft) != hedge_task.STATUS_OK) {
+        outbound.finish(?refresher.exchange);
+        ret failed(refresher, "no snapshot slot is free", 0);
+    }
+    fixed.reset(?refresher.heap_state);
+    var reason: str   = "";
+    val length: usize = snapshot.build(outbound.response(?refresher.exchange).body,
+        stored(?refresher.tag[0], refresher.tag_len),
+        stored(?refresher.published[0], refresher.published_len),
+        stored(?refresher.page[0], refresher.page_len), draft.data, draft.capacity,
+        ?refresher.heap, ?reason);
+    outbound.finish(?refresher.exchange);
+    fixed.reset(?refresher.heap_state);
+    if (length == 0) {
+        hedge_task.discard(run, ?draft);
+        ret failed(refresher, reason, 0);
+    }
+    if (hedge_task.commit(run, ?draft, length) != hedge_task.STATUS_OK) {
+        ret failed(refresher, "the performance snapshot could not be published", 0);
+    }
+    refresher.served_len = copy_into(?refresher.served[0], TAG_BYTES,
+        stored(?refresher.tag[0], refresher.tag_len));
+    print.printlnf("site: performance published for mach-bench {}", (?refresher.tag[0])::*u8);
+    refresher.phase = PHASE_START;
+    ret done();
+}
+
+# one step of a run, on hedge's task thread
+fun step(state: ptr, run: *hedge_task.Run) service.Step {
+    val refresher: *Refresher = state::*Refresher;
+    if (run.sequence != refresher.sequence) {
+        refresher.sequence = run.sequence;
+        refresher.phase    = PHASE_START;
+        clear_auth(refresher);
+    }
+    if (refresher.phase == PHASE_START)    { ret start_run(refresher, run); }
+    if (refresher.phase == PHASE_RELEASE)  { ret take_release(refresher, run); }
+    if (refresher.phase == PHASE_DOWNLOAD) { ret take_download(refresher, run); }
+    ret failed(refresher, "the performance refresh lost its place", 0);
+}

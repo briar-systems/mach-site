@@ -86,6 +86,46 @@ pub fun put_i64(b: *Buf, value: i64) {
     put_u64(b, value::u64);
 }
 
+# a non-negative number rounded half up to `places` decimals, as 1.03
+pub fun put_fixed(b: *Buf, value: f64, places: u64) {
+    var scale: f64 = 1.0;
+    var i:     u64 = 0;
+    for (i < places) {
+        scale = scale * 10.0;
+        i     = i + 1;
+    }
+    var x: f64 = value;
+    if (x < 0.0) { x = 0.0; }
+    val whole: u64 = (x * scale + 0.5)::u64;
+    val unit:  u64 = scale::u64;
+    put_u64(b, whole / unit);
+    if (places == 0) { ret; }
+    put_byte(b, '.');
+    var rest: u64 = whole % unit;
+    var step: u64 = unit / 10;
+    for (step > 0) {
+        put_byte(b, ('0'::u8) + (rest / step)::u8);
+        rest = rest % step;
+        step = step / 10;
+    }
+}
+
+# a time in nanoseconds in the unit that suits it, as 8.38 us
+pub fun put_duration(b: *Buf, ns: f64) {
+    if (ns < 1000.0) {
+        put_fixed(b, ns, 1);
+        put_str(b, " ns");
+        ret;
+    }
+    if (ns < 1000000.0) {
+        put_fixed(b, ns / 1000.0, 2);
+        put_str(b, " us");
+        ret;
+    }
+    put_fixed(b, ns / 1000000.0, 2);
+    put_str(b, " ms");
+}
+
 # text as html character data or a quoted attribute value
 pub fun put_html(b: *Buf, value: view.View) {
     var i: usize = 0;
@@ -334,5 +374,17 @@ test parse_timestamp__github_forms {
     if (sel leap.some) { ret 5; }
     val offset: opt[i64] = parse_timestamp(text("2026-09-28T11:46:44+01:00"));
     if (sel offset.some) { ret 6; }
+    ret 0;
+}
+
+test put_fixed__rounds_half_up {
+    var storage: [32]u8;
+    var b:       Buf = buf(?storage[0], 32);
+    put_fixed(?b, 1.03125, 2);
+    put_byte(?b, ' ');
+    put_fixed(?b, 0.096, 2);
+    put_byte(?b, ' ');
+    put_duration(?b, 8380.0);
+    if (!same(written(?b), text("1.03 0.10 8.38 us"))) { ret 1; }
     ret 0;
 }

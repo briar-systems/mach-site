@@ -4,8 +4,8 @@
 # plain HTTP/1.1 on the one address the platform routes to. hedge serves every
 # static file under public/ and the health check itself. the laurel application
 # graft mounts under "site" serves the dynamic routes: the ecosystem page, its
-# json, the webhook that refreshes it, llms.txt and llms-full.txt, and the
-# health check.
+# json, the webhook that refreshes it, llms.txt and llms-full.txt, the
+# performance page and its json, and the health check.
 
 [server]
 name = "machlang.org"
@@ -104,6 +104,14 @@ period_seconds = 900
 api_url = "https://api.github.com/repos/briar-systems/mach"
 raw_url = "https://raw.githubusercontent.com/briar-systems/mach"
 
+# where the performance page comes from: mach-bench's latest release in
+# github's rest api, whose results.json asset the page is drawn from. the
+# release is read once a period, so one shows up within a period of being
+# published
+[application.site.settings.performance]
+release_url = "https://api.github.com/repos/briar-systems/mach-bench/releases/latest"
+period_seconds = 900
+
 # where a rebuild is asked for when mach publishes a release newer than the
 # one the image was built on: railway's api, and the file the image's build
 # writes, naming that release and when the build read it. railway names the
@@ -155,6 +163,24 @@ service = "site"
 name = "llms-full"
 host = "site"
 path = "/llms-full.txt"
+service = "site"
+
+[[route]]
+name = "performance-moved"
+host = "site"
+path = "/performance"
+service = "site"
+
+[[route]]
+name = "performance"
+host = "site"
+path = "/performance/"
+service = "site"
+
+[[route]]
+name = "performance-json"
+host = "site"
+path = "/performance.json"
 service = "site"
 
 [[route]]

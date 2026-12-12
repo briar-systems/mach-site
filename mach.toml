@@ -98,6 +98,12 @@ git = "https://github.com/briar-systems/mach-toml"
 ref = "tag/v0.1.2"
 pin = "72add30933391e6b4392577661c3c698781e8e21"
 
+# the performance page's geomeans and log axis
+[dep.math]
+git = "https://github.com/briar-systems/mach-math"
+ref = "tag/v0.1.2"
+pin = "61815730c31752e7ffc3b08d1c407334ab3c8d4c"
+
 # the server imports none of this one: the playground bundles its sources
 # beside std's, so a shader written there can use it
 [dep.shader]

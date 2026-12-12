@@ -1,0 +1,543 @@
+# the published mach-bench snapshot, laid out for readers that never parse
+#
+# a snapshot is built from a mach-bench release's results.json, whose records
+# doc/results.md in mach-bench describes: {"schema": 1, "records": [...]}, one
+# record per kernel, run, language and variant. the records are reduced to the
+# runs, each run's columns (a language's variant), the kernels and their
+# groups, and one time per column and kernel. a ratio is a column's time over
+# its run's reference column's, taken only within one run.
+#
+# the layout is a header, then fixed tables of runs, columns, kernels and
+# groups, then the times, then the strings, all in one position-independent
+# block. every table sits at an 8-byte boundary, so the block must start at one.
+
+use json.decode;
+use json.error;
+use json.parse;
+use json_value: json.value;
+use math.scalar;
+use A: std.allocator;
+use std.types.bool.bool;
+use std.types.bool.false;
+use std.types.bool.true;
+use std.types.char.char;
+use std.types.option.opt;
+use std.types.result.res;
+use std.types.size.usize;
+use std.types.string.str;
+use std.types.view;
+
+val MAGIC: u32 = 1111837000;
+# the results.json schema this reads
+val SCHEMA: i64 = 1;
+
+pub val MAX_RUNS:    usize = 64;
+pub val MAX_COLUMNS: usize = 256;
+pub val MAX_KERNELS: usize = 512;
+pub val MAX_GROUPS:  usize = 64;
+
+# a cell no record filled, and one whose language declares the kernel absent
+pub val MISSING: f64 = -2.0;
+pub val ABSENT:  f64 = -1.0;
+
+pub rec Ref {
+    off: u32;
+    len: u32;
+}
+
+pub rec Header {
+    magic:     u32;
+    runs:      u32;
+    columns:   u32;
+    kernels:   u32;
+    groups:    u32;
+    records:   u32;
+    release:   Ref;
+    published: Ref;
+    page:      Ref;
+}
+
+pub rec Run {
+    name:   Ref;
+    host:   Ref;
+    target: Ref;
+    cpu:    Ref;
+    level:  Ref;
+    mode:   Ref;
+    reps:   u32;
+    rounds: u32;
+    # its columns are columns[first, first + count)
+    first: u32;
+    count: u32;
+    # the absolute index of its reference column
+    reference:     u32;
+    has_reference: bool;
+}
+
+pub rec Column {
+    lang:       Ref;
+    title:      Ref;
+    role:       Ref;
+    variant:    Ref;
+    label:      Ref;
+    toolchain:  Ref;
+    components: Ref;
+    run:        u32;
+    reference:  bool;
+    baseline:   bool;
+}
+
+pub rec Kernel {
+    name:  Ref;
+    tier:  Ref;
+    group: u32;
+}
+
+pub rec Group {
+    name: Ref;
+    tier: Ref;
+}
+
+fun align8(value: usize) usize {
+    ret (value + 7) / 8 * 8;
+}
+
+fun runs_at() usize {
+    ret align8($size_of(Header));
+}
+
+fun columns_at() usize {
+    ret align8(runs_at() + MAX_RUNS * $size_of(Run));
+}
+
+fun kernels_at() usize {
+    ret align8(columns_at() + MAX_COLUMNS * $size_of(Column));
+}
+
+fun groups_at() usize {
+    ret align8(kernels_at() + MAX_KERNELS * $size_of(Kernel));
+}
+
+fun cells_at() usize {
+    ret align8(groups_at() + MAX_GROUPS * $size_of(Group));
+}
+
+fun strings_at() usize {
+    ret cells_at() + MAX_COLUMNS * MAX_KERNELS * $size_of(f64);
+}
+
+# the block's header, or nil when it is not a bench snapshot
+pub fun header(data: *u8, len: usize) *Header {
+    if (data == nil || len < strings_at()) { ret nil; }
+    val found: *Header = data::*Header;
+    if (found.magic != MAGIC) { ret nil; }
+    ret found;
+}
+
+pub fun run(data: *u8, index: usize) *Run {
+    ret ?((?data[runs_at()])::*Run)[index];
+}
+
+pub fun column(data: *u8, index: usize) *Column {
+    ret ?((?data[columns_at()])::*Column)[index];
+}
+
+pub fun kernel(data: *u8, index: usize) *Kernel {
+    ret ?((?data[kernels_at()])::*Kernel)[index];
+}
+
+pub fun group(data: *u8, index: usize) *Group {
+    ret ?((?data[groups_at()])::*Group)[index];
+}
+
+fun cell_ref(data: *u8, col: usize, kern: usize) *f64 {
+    ret ?((?data[cells_at()])::*f64)[col * MAX_KERNELS + kern];
+}
+
+# a column's time for a kernel in nanoseconds, MISSING or ABSENT
+pub fun cell(data: *u8, col: usize, kern: usize) f64 {
+    ret @cell_ref(data, col, kern);
+}
+
+pub fun string(data: *u8, value: Ref) view.View {
+    ret view.view((?data[value.off::usize])::*char, value.len::usize);
+}
+
+fun same(a: view.View, b: view.View) bool {
+    if (a.len != b.len) { ret false; }
+    var i: usize = 0;
+    for (i < a.len) {
+        if (a.data[i] != b.data[i]) { ret false; }
+        i = i + 1;
+    }
+    ret true;
+}
+
+pub fun same_text(a: view.View, b: str) bool {
+    var length: usize = 0;
+    for (b[length] != 0) { length = length + 1; }
+    ret same(a, view.view(b::*char, length));
+}
+
+# whether a run measured a kernel at all, in any column
+pub fun in_run(data: *u8, r: *Run, kern: usize) bool {
+    var c: usize = r.first::usize;
+    for (c < (r.first + r.count)::usize) {
+        if (cell(data, c, kern) != MISSING) { ret true; }
+        c = c + 1;
+    }
+    ret false;
+}
+
+# a column's time over its run's reference's for one kernel, when both measured it
+pub fun ratio(data: *u8, col: usize, kern: usize, output: *f64) bool {
+    val owner: *Run = run(data, column(data, col).run::usize);
+    if (!owner.has_reference) { ret false; }
+    val a: f64 = cell(data, col, kern);
+    val b: f64 = cell(data, owner.reference::usize, kern);
+    if (a < 0.0 || b <= 0.0) { ret false; }
+    @output = a / b;
+    ret true;
+}
+
+# a geomean of ratios, over `n` of the `total` kernels it was asked to cover
+pub rec Mean {
+    value: f64;
+    n:     usize;
+    total: usize;
+}
+
+# a column's geomean against its run's reference over the kernels of the run
+# that a tier and a group admit. an empty tier or group admits every one
+pub fun geomean(data: *u8, col: usize, tier: view.View, grp: opt[usize]) Mean {
+    val head:  *Header = data::*Header;
+    val owner: *Run    = run(data, column(data, col).run::usize);
+    var sum:   f64     = 0.0;
+    var mean:  Mean    = Mean{value: 0.0, n: 0, total: 0};
+    var k:     usize   = 0;
+    for (k < head.kernels::usize) {
+        val item: *Kernel = kernel(data, k);
+        k = k + 1;
+        if (tier.len != 0 && !same(string(data, item.tier), tier)) { cnt; }
+        if ((sel grp.some) && item.group::usize != grp.some)       { cnt; }
+        if (!in_run(data, owner, k - 1))                           { cnt; }
+        mean.total = mean.total + 1;
+        var x: f64 = 0.0;
+        if (ratio(data, col, k - 1, ?x)) {
+            sum    = sum + scalar.ln_f64(x);
+            mean.n = mean.n + 1;
+        }
+    }
+    if (mean.n != 0) { mean.value = scalar.exp_f64(sum / mean.n::f64); }
+    ret mean;
+}
+
+rec Builder {
+    base:     *u8;
+    capacity: usize;
+    at:       usize;
+    ok:       bool;
+    # why the build stopped, when it did
+    reason: str;
+}
+
+fun refuse(builder: *Builder, reason: str) {
+    if (builder.ok) { builder.reason = reason; }
+    builder.ok = false;
+}
+
+fun empty_ref() Ref {
+    ret Ref{off: 0, len: 0};
+}
+
+fun reserve(builder: *Builder, length: usize) usize {
+    val start: usize = builder.at;
+    if (length > builder.capacity || start > builder.capacity - length) {
+        refuse(builder, "the snapshot does not fit its slot");
+        ret 0;
+    }
+    builder.at = start + length;
+    ret start;
+}
+
+fun put_bytes(builder: *Builder, value: view.View) Ref {
+    val start: usize = reserve(builder, value.len);
+    if (!builder.ok) { ret empty_ref(); }
+    var i: usize = 0;
+    for (i < value.len) {
+        builder.base[start + i] = value.data[i]::u8;
+        i                       = i + 1;
+    }
+    ret Ref{off: start::u32, len: value.len::u32};
+}
+
+# the decoded text of a json string, or an empty ref for null or a missing field
+fun put_string(builder: *Builder, value: *json_value.Value) Ref {
+    if (value == nil || value.kind == json_value.NULL) { ret empty_ref(); }
+    if (value.kind != json_value.STRING) {
+        refuse(builder, "a record field is not a string");
+        ret empty_ref();
+    }
+    val measured: res[usize, error.JsonError] = decode.value_string_decode(value, nil, 0);
+    if (sel measured.err) {
+        refuse(builder, "a record string does not decode");
+        ret empty_ref();
+    }
+    val start: usize = reserve(builder, measured.ok);
+    if (!builder.ok) { ret empty_ref(); }
+    val decoded: res[usize, error.JsonError] = decode.value_string_decode(value,
+        ?builder.base[start], measured.ok);
+    if (sel decoded.err) {
+        refuse(builder, "a record string does not decode");
+        ret empty_ref();
+    }
+    ret Ref{off: start::u32, len: measured.ok::u32};
+}
+
+fun field(value: *json_value.Value, name: str) *json_value.Value {
+    if (value == nil || value.kind != json_value.OBJECT) { ret nil; }
+    val found: opt[*json_value.Value] = json_value.value_find(value, name);
+    if (sel found.none) { ret nil; }
+    ret found.some;
+}
+
+# a json string's raw bytes, escapes undecoded, for matching records to each other
+fun raw(value: *json_value.Value) view.View {
+    if (value == nil || value.kind != json_value.STRING) { ret view.view(nil, 0); }
+    ret view.view(value.str_val::*char, value.str_len);
+}
+
+fun number(value: *json_value.Value, output: *f64) bool {
+    if (value == nil || value.kind != json_value.NUMBER) { ret false; }
+    if (value.is_float != 0)                             { @output = value.float_val; }
+    or                                                   { @output = value.num_val::f64; }
+    ret true;
+}
+
+fun flag(value: *json_value.Value) bool {
+    ret value != nil && value.kind == json_value.BOOL && value.bool_val != 0;
+}
+
+fun count(value: *json_value.Value) u32 {
+    var x: f64 = 0.0;
+    if (!number(value, ?x) || x < 0.0 || x > 4294967295.0) { ret 0; }
+    ret x::u32;
+}
+
+# the components object as text, as "std 10.9.0"
+fun put_components(builder: *Builder, value: *json_value.Value) Ref {
+    if (value == nil || value.kind != json_value.OBJECT || value.count == 0) { ret empty_ref(); }
+    val start: usize = builder.at;
+    var i:     usize = 0;
+    for (i < value.count && builder.ok) {
+        if (i != 0) { put_bytes(builder, view.view(", "::*char, 2)); }
+        put_bytes(builder, view.view(value.keys[i]::*char, value.keys_len[i]));
+        put_bytes(builder, view.view(" "::*char, 1));
+        put_string(builder, ?value.children[i]);
+        i = i + 1;
+    }
+    ret Ref{off: start::u32, len: (builder.at - start)::u32};
+}
+
+# the run a record belongs to, added on its first record
+fun run_of(builder: *Builder, head: *Header, record: *json_value.Value) usize {
+    val data: *u8       = builder.base;
+    val name: view.View = raw(field(record, "run"));
+    if (name.len == 0) {
+        refuse(builder, "a record names no run");
+        ret 0;
+    }
+    var i: usize = 0;
+    for (i < head.runs::usize) {
+        if (same(string(data, run(data, i).name), name)) { ret i; }
+        i = i + 1;
+    }
+    if (i == MAX_RUNS) {
+        refuse(builder, "results.json holds too many runs");
+        ret 0;
+    }
+    val item: *Run = run(data, i);
+    item.name          = put_bytes(builder, name);
+    item.host          = put_string(builder, field(record, "host"));
+    item.target        = put_string(builder, field(record, "target"));
+    item.cpu           = put_string(builder, field(record, "cpu"));
+    item.level         = put_string(builder, field(record, "level"));
+    item.mode          = put_string(builder, field(record, "mode"));
+    item.reps          = count(field(record, "reps"));
+    item.rounds        = count(field(record, "rounds"));
+    item.first         = 0;
+    item.count         = 0;
+    item.reference     = 0;
+    item.has_reference = false;
+    head.runs          = head.runs + 1;
+    ret i;
+}
+
+# the column a record belongs to within its run, added on its first record.
+# columns arrive grouped by run, as mach-bench writes one run after another,
+# so a run's columns are contiguous; a run that comes back after another is refused
+fun column_of(builder: *Builder, head: *Header, owner: usize, record: *json_value.Value) usize {
+    val data:    *u8       = builder.base;
+    val item:    *Run      = run(data, owner);
+    val lang:    view.View = raw(field(record, "lang"));
+    val variant: view.View = raw(field(record, "variant"));
+    var i:       usize     = item.first::usize;
+    for (i < (item.first + item.count)::usize) {
+        val c: *Column = column(data, i);
+        if (same(string(data, c.lang), lang) && same(string(data, c.variant), variant)) { ret i; }
+        i = i + 1;
+    }
+    if (item.count == 0) { item.first = head.columns; }
+    or ((item.first + item.count) != head.columns) {
+        refuse(builder, "a run's records are not contiguous");
+        ret 0;
+    }
+    i = head.columns::usize;
+    if (i == MAX_COLUMNS) {
+        refuse(builder, "results.json holds too many columns");
+        ret 0;
+    }
+    val c: *Column = column(data, i);
+    c.lang       = put_bytes(builder, lang);
+    c.variant    = put_bytes(builder, variant);
+    c.title      = put_string(builder, field(record, "title"));
+    c.role       = put_string(builder, field(record, "role"));
+    c.label      = put_string(builder, field(record, "label"));
+    c.toolchain  = put_string(builder, field(record, "toolchain"));
+    c.components = put_components(builder, field(record, "components"));
+    c.run        = owner::u32;
+    c.reference  = flag(field(record, "reference"));
+    c.baseline   = builder.ok && same_text(string(data, c.role), "baseline");
+    if (c.reference && !item.has_reference) {
+        item.reference     = i::u32;
+        item.has_reference = true;
+    }
+    var k: usize = 0;
+    for (k < MAX_KERNELS) {
+        @cell_ref(data, i, k) = MISSING;
+        k                     = k + 1;
+    }
+    item.count   = item.count + 1;
+    head.columns = head.columns + 1;
+    ret i;
+}
+
+fun group_of(builder: *Builder, head: *Header, record: *json_value.Value, tier: Ref) u32 {
+    val data: *u8       = builder.base;
+    val name: view.View = raw(field(record, "group"));
+    var i:    usize     = 0;
+    for (i < head.groups::usize) {
+        val g: *Group = group(data, i);
+        if (same(string(data, g.name), name) && same(string(data, g.tier), string(data, tier))) {
+            ret i::u32;
+        }
+        i = i + 1;
+    }
+    if (i == MAX_GROUPS) {
+        refuse(builder, "results.json holds too many groups");
+        ret 0;
+    }
+    group(data, i).name = put_string(builder, field(record, "group"));
+    group(data, i).tier = tier;
+    head.groups         = head.groups + 1;
+    ret i::u32;
+}
+
+fun kernel_of(builder: *Builder, head: *Header, record: *json_value.Value) usize {
+    val data: *u8       = builder.base;
+    val name: view.View = raw(field(record, "kernel"));
+    if (name.len == 0) {
+        refuse(builder, "a record names no kernel");
+        ret 0;
+    }
+    var i: usize = 0;
+    for (i < head.kernels::usize) {
+        if (same(string(data, kernel(data, i).name), name)) { ret i; }
+        i = i + 1;
+    }
+    if (i == MAX_KERNELS) {
+        refuse(builder, "results.json holds too many kernels");
+        ret 0;
+    }
+    val item: *Kernel = kernel(data, i);
+    item.name    = put_bytes(builder, name);
+    item.tier    = put_string(builder, field(record, "tier"));
+    item.group   = group_of(builder, head, record, item.tier);
+    head.kernels = head.kernels + 1;
+    ret i;
+}
+
+# build a snapshot of a release's results into `output`
+# ---
+# doc:       results.json
+# release:   the release's tag
+# published: when it was published, as github wrote it
+# page:      the release's page
+# output:    8-byte aligned storage for the block
+# capacity:  its size
+# arena:     storage for parsing the document, released by the caller
+# reason:    why, when the build fails
+# ret:       the block's length, or 0 when the document is not results or the
+#            block does not fit
+pub fun build(doc: view.View, release: view.View, published: view.View, page: view.View,
+    output: *u8, capacity: usize, arena: *A.Allocator, reason: *str) usize {
+    @reason = "results.json is not json";
+    if (output == nil || capacity < strings_at()) {
+        @reason = "the snapshot slot is too small";
+        ret 0;
+    }
+    val parsed: res[json_value.Value, error.JsonError] = parse.parse(doc.data::*u8, doc.len, arena);
+    if (sel parsed.err) { ret 0; }
+    var root:    json_value.Value  = parsed.ok;
+    var schema:  f64               = 0.0;
+    val records: *json_value.Value = field(?root, "records");
+    if (!number(field(?root, "schema"), ?schema) || schema != SCHEMA::f64 || records == nil
+        || records.kind != json_value.ARRAY) {
+        @reason = "results.json is not schema 1";
+        ret 0;
+    }
+    var builder: Builder = Builder{base: output, capacity: capacity, at: strings_at(), ok: true,
+        reason: ""};
+    val head: *Header = output::*Header;
+    head.magic     = MAGIC;
+    head.runs      = 0;
+    head.columns   = 0;
+    head.kernels   = 0;
+    head.groups    = 0;
+    head.records   = records.count::u32;
+    head.release   = put_bytes(?builder, release);
+    head.published = put_bytes(?builder, published);
+    head.page      = put_bytes(?builder, page);
+    var i: usize = 0;
+    for (i < records.count && builder.ok) {
+        val record: *json_value.Value = ?records.children[i];
+        i = i + 1;
+        val owner: usize = run_of(?builder, head, record);
+        if (!builder.ok) { brk; }
+        val col: usize = column_of(?builder, head, owner, record);
+        if (!builder.ok) { brk; }
+        val kern: usize = kernel_of(?builder, head, record);
+        if (!builder.ok) { brk; }
+        if (flag(field(record, "absent"))) {
+            @cell_ref(output, col, kern) = ABSENT;
+            cnt;
+        }
+        var ns: f64 = 0.0;
+        if (!number(field(record, "ns"), ?ns) || ns <= 0.0) {
+            refuse(?builder, "a measured record has no time");
+            brk;
+        }
+        @cell_ref(output, col, kern) = ns;
+    }
+    if (builder.ok && head.runs == 0) { refuse(?builder, "results.json holds no records"); }
+    var r: usize = 0;
+    for (r < head.runs::usize && builder.ok) {
+        if (!run(output, r).has_reference) { refuse(?builder, "a run has no reference column"); }
+        r = r + 1;
+    }
+    if (!builder.ok) {
+        @reason = builder.reason;
+        ret 0;
+    }
+    ret builder.at;
+}
