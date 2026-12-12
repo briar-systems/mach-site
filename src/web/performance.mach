@@ -27,8 +27,8 @@ use std.types.view;
 #[embed("performance.html")]
 val TEMPLATE: [_]u8;
 
-# the ratio a benchmark table's bars end at, past which a bar is marked clipped
-val DETAIL_SCALE_MAX: f64 = 3.0;
+# the ratio every bar on the page ends at, past which a bar is drawn full and marked clipped
+val SCALE_MAX: f64 = 3.0;
 
 # what the query string asks for. an empty field uses its default
 pub rec Ask {
@@ -371,15 +371,18 @@ fun put_link(b: *text.Buf, page: *Page, run_name: view.View, tier: view.View, le
     }
 }
 
-fun nice_axis_max(m: f64) f64 {
-    if (m <= 1.35) { ret 1.5; }
-    if (m <= 1.85) { ret 2.0; }
-    if (m <= 2.35) { ret 2.5; }
-    if (m <= 2.85) { ret 3.0; }
-    if (m <= 3.85) { ret 4.0; }
-    val whole: u64 = m::u64;
-    if (whole::f64 < m) { ret (whole + 1)::f64; }
-    ret whole::f64;
+# a bar for `ratio` on the fixed scale: its width, and whether it runs past the scale
+fun put_bar(b: *text.Buf, cls: str, ratio: f64) {
+    var pct: f64 = ratio / SCALE_MAX * 100.0;
+    text.put_str(b, "<span class=\"");
+    text.put_str(b, cls);
+    if (pct > 100.0) {
+        pct = 100.0;
+        text.put_str(b, " is-clipped");
+    }
+    text.put_str(b, "\" style=\"width:");
+    text.put_fixed(b, pct, 2);
+    text.put_str(b, "%\"></span>");
 }
 
 fun tier_kernel_count(data: *u8, tier: view.View) usize {
@@ -505,33 +508,17 @@ fun put_overview(b: *text.Buf, page: *Page) {
     }
     text.put_str(b, "</div>");
 
-    # one scale for every visible run and language
     var shown_runs:  [snapshot.MAX_RUNS]usize;
     var shown_count: usize = 0;
-    var max_ratio:   f64   = 1.25;
     var r:           usize = 0;
     for (r < head.runs::usize) {
         if (run_matches_filter(page, r)) {
             shown_runs[shown_count] = r;
             shown_count             = shown_count + 1;
-            val refc: usize = snapshot.run(data, r).reference::usize;
-            var li:   usize = 0;
-            for (li < page.lang_count) {
-                val col: opt[usize] = compare.lang_column_in_run(data, r, lang_view(page, li),
-                    page.active_tier);
-                if (sel col.some) {
-                    val m: compare.Mean = compare.pair_mean(data, col.some, refc, page.active_tier,
-                        opt[usize].none{});
-                    if (m.n != 0 && m.value > max_ratio) { max_ratio = m.value; }
-                }
-                li = li + 1;
-            }
         }
         r = r + 1;
     }
-    val scale_max: f64  = max_ratio * 1.08;
-    val tick_pct:  f64  = 100.0 / scale_max;
-    val show_isa:  bool = text.same(page.active_level, text.text("all")) && page.level_count > 1;
+    val show_isa: bool = text.same(page.active_level, text.text("all")) && page.level_count > 1;
 
     text.put_str(b, "<div class=\"perf-ov-bar\">");
     val active_prose: str = tier_prose(page.active_tier);
@@ -543,7 +530,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
     text.put_str(b, "<p class=\"perf-scale-cue\">relative runtime · lower is faster</p></div>");
 
     text.put_str(b, "<div class=\"panel perf-runs-panel\"><div class=\"perf-table-wrap\"><table class=\"perf-runs-table\" style=\"--ref-at:");
-    text.put_fixed(b, tick_pct, 2);
+    text.put_fixed(b, 100.0 / SCALE_MAX, 2);
     text.put_str(b, "%\"><thead><tr><th scope=\"col\" class=\"perf-sticky\">run</th><th scope=\"col\">machine</th>");
     var li: usize = 0;
     for (li < page.lang_count) {
@@ -634,7 +621,6 @@ fun put_overview(b: *text.Buf, page: *Page) {
             if (has_val[li] && vals[li] <= row_min * 1.005) { text.put_str(b, " is-best"); }
             text.put_str(b, "\">");
             if (has_val[li]) {
-                val pct: f64 = vals[li] / scale_max * 100.0;
                 text.put_str(b, "<div class=\"perf-ov-nums\"><span class=\"perf-ov-val\">");
                 put_ratio(b, vals[li]);
                 text.put_str(b, "</span>");
@@ -645,12 +631,11 @@ fun put_overview(b: *text.Buf, page: *Page) {
                     text.put_u64(b, cov_tot[li]::u64);
                     text.put_str(b, "</span>");
                 }
-                text.put_str(b, "</div><span class=\"perf-micro-track\"><span class=\"perf-micro-bar");
-                if (is_subject_col(page, cols_r[li])) { text.put_str(b, " is-subject"); }
-                or (cols_r[li] == refc)               { text.put_str(b, " is-base"); }
-                text.put_str(b, "\" style=\"width:");
-                text.put_fixed(b, pct, 2);
-                text.put_str(b, "%\"></span></span>");
+                text.put_str(b, "</div><span class=\"perf-micro-track\">");
+                if (is_subject_col(page, cols_r[li])) { put_bar(b, "perf-micro-bar is-subject", vals[li]); }
+                or (cols_r[li] == refc)               { put_bar(b, "perf-micro-bar is-base", vals[li]); }
+                or                                    { put_bar(b, "perf-micro-bar", vals[li]); }
+                text.put_str(b, "</span>");
             }
             or {
                 text.put_str(b, "<span class=\"perf-na\">-</span>");
@@ -688,8 +673,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
             }
             text.put_str(b, "\">");
             if (lang_seen[li] != 0) {
-                val gm:  f64 = scalar.exp_f64(lang_log_sum[li] / lang_seen[li]::f64);
-                val pct: f64 = gm / scale_max * 100.0;
+                val gm: f64 = scalar.exp_f64(lang_log_sum[li] / lang_seen[li]::f64);
                 text.put_str(b, "<div class=\"perf-ov-nums\"><span class=\"perf-ov-val\">");
                 put_ratio(b, gm);
                 text.put_str(b, "</span>");
@@ -700,12 +684,11 @@ fun put_overview(b: *text.Buf, page: *Page) {
                     text.put_u64(b, shown_count::u64);
                     text.put_str(b, " runs</span>");
                 }
-                text.put_str(b, "</div><span class=\"perf-micro-track\"><span class=\"perf-micro-bar");
-                if (is_subject_col(page, page.langs[li]))            { text.put_str(b, " is-subject"); }
-                or (snapshot.column(data, page.langs[li]).reference) { text.put_str(b, " is-base"); }
-                text.put_str(b, "\" style=\"width:");
-                text.put_fixed(b, pct, 2);
-                text.put_str(b, "%\"></span></span>");
+                text.put_str(b, "</div><span class=\"perf-micro-track\">");
+                if (is_subject_col(page, page.langs[li]))            { put_bar(b, "perf-micro-bar is-subject", gm); }
+                or (snapshot.column(data, page.langs[li]).reference) { put_bar(b, "perf-micro-bar is-base", gm); }
+                or                                                   { put_bar(b, "perf-micro-bar", gm); }
+                text.put_str(b, "</span>");
             }
             or {
                 text.put_str(b, "<span class=\"perf-na\">-</span>");
@@ -726,18 +709,15 @@ fun put_summary_card(b: *text.Buf, page: *Page, r: usize, base: usize, tier: vie
     val count: usize = compare.run_columns_by_speed(data, r, base, tier, ?cols[0],
         snapshot.MAX_COLUMNS);
     var means: [snapshot.MAX_COLUMNS]compare.Mean;
-    var max_v: f64   = 1.0;
     var total: usize = 0;
     var i:     usize = 0;
     for (i < count) {
         means[i] = compare.pair_mean(data, cols[i], base, tier, opt[usize].none{});
-        if (means[i].total > total)                    { total = means[i].total; }
-        if (means[i].n != 0 && means[i].value > max_v) { max_v = means[i].value; }
+        if (means[i].total > total) { total = means[i].total; }
         i = i + 1;
     }
     if (total == 0) { ret; }
-    val axis_max: f64 = nice_axis_max(max_v);
-    val ref_pct:  f64 = 100.0 / axis_max;
+    val ref_pct: f64 = 100.0 / SCALE_MAX;
 
     text.put_str(b, "<div class=\"panel perf-card\"><div class=\"panel-head perf-card-head\"><span>");
     put_tier_title(b, tier);
@@ -773,12 +753,7 @@ fun put_summary_card(b: *text.Buf, page: *Page, r: usize, base: usize, tier: vie
         text.put_str(b, "</span><span class=\"perf-bar-var\">");
         put_col_short_label(b, data, cols[i]);
         text.put_str(b, "</span></div><div class=\"perf-bar-track\">");
-        if (means[i].n != 0) {
-            val pct: f64 = means[i].value / axis_max * 100.0;
-            text.put_str(b, "<span class=\"perf-bar-fill\" style=\"width:");
-            text.put_fixed(b, pct, 2);
-            text.put_str(b, "%\"></span>");
-        }
+        if (means[i].n != 0) { put_bar(b, "perf-bar-fill", means[i].value); }
         text.put_str(b, "</div><div class=\"perf-bar-num\">");
         if (means[i].n != 0) {
             put_ratio(b, means[i].value);
@@ -800,22 +775,24 @@ fun put_summary_card(b: *text.Buf, page: *Page, r: usize, base: usize, tier: vie
     text.put_str(b, "<div class=\"perf-bar-axis\" aria-hidden=\"true\"><span>0x</span><span style=\"left:");
     text.put_fixed(b, ref_pct, 2);
     text.put_str(b, "%\">1.0x</span><span>");
-    text.put_fixed(b, axis_max, 1);
+    text.put_fixed(b, SCALE_MAX, 1);
     text.put_str(b, "x</span></div></div></div>");
 }
 
 # deduplicated toolchain ledger for the selected run
 fun put_toolchains(b: *text.Buf, page: *Page, r: usize) {
-    val data: *u8           = page.data;
-    val item: *snapshot.Run = snapshot.run(data, r);
+    val data:  *u8   = page.data;
+    var cols:  [snapshot.MAX_COLUMNS]usize;
+    val count: usize = compare.run_columns_by_language(data, r, ?cols[0], snapshot.MAX_COLUMNS);
     text.put_str(b, "<dl class=\"perf-toolchains\">");
-    var c: usize = item.first::usize;
-    for (c < (item.first + item.count)::usize) {
+    var i: usize = 0;
+    for (i < count) {
+        val c:   usize            = cols[i];
         val col: *snapshot.Column = snapshot.column(data, c);
         var dup: bool             = false;
-        var p:   usize            = item.first::usize;
-        for (p < c && !dup) {
-            val prev: *snapshot.Column = snapshot.column(data, p);
+        var p:   usize            = 0;
+        for (p < i && !dup) {
+            val prev: *snapshot.Column = snapshot.column(data, cols[p]);
             if (text.same(s(data, prev.lang), s(data, col.lang))
                 && text.same(s(data, prev.toolchain), s(data, col.toolchain))
                 && text.same(s(data, prev.components), s(data, col.components))
@@ -831,7 +808,7 @@ fun put_toolchains(b: *text.Buf, page: *Page, r: usize) {
             put_toolchain(b, data, c);
             text.put_str(b, "</dd></div>");
         }
-        c = c + 1;
+        i = i + 1;
     }
     text.put_str(b, "</dl>");
 }
@@ -859,7 +836,7 @@ fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usiz
     text.put_str(b, "</div><p class=\"perf-scale-cue\">");
     text.put_u64(b, check.total::u64);
     text.put_str(b, " benchmarks · lower is faster</p></div><div class=\"panel perf-bench-panel\"><div class=\"perf-table-wrap\"><table class=\"perf-bench-table\" style=\"--ref-at:");
-    text.put_fixed(b, 100.0 / DETAIL_SCALE_MAX, 2);
+    text.put_fixed(b, 100.0 / SCALE_MAX, 2);
     text.put_str(b, "%\"><thead><tr><th scope=\"col\" class=\"perf-sticky\">benchmark</th>");
 
     var ci: usize = 0;
@@ -956,17 +933,12 @@ fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usiz
                         text.put_duration(b, ns);
                         text.put_str(b, "</span>");
                         if (base_ns > 0.0) {
-                            val ratio: f64  = ns / base_ns;
-                            var pct:   f64  = ratio / DETAIL_SCALE_MAX * 100.0;
-                            val over:  bool = pct > 100.0;
-                            if (over) { pct = 100.0; }
+                            val ratio: f64 = ns / base_ns;
                             text.put_str(b, "<span class=\"perf-cell-ratio\">");
                             put_ratio(b, ratio);
-                            text.put_str(b, "</span></div><span class=\"perf-cell-track\"><span class=\"perf-cell-bar");
-                            if (over) { text.put_str(b, " is-clipped"); }
-                            text.put_str(b, "\" style=\"width:");
-                            text.put_fixed(b, pct, 2);
-                            text.put_str(b, "%\"></span></span>");
+                            text.put_str(b, "</span></div><span class=\"perf-cell-track\">");
+                            put_bar(b, "perf-cell-bar", ratio);
+                            text.put_str(b, "</span>");
                         }
                         or {
                             text.put_str(b, "</div>");
@@ -1090,8 +1062,11 @@ fun put_run_section(b: *text.Buf, page: *Page) {
     text.put_str(b, "</select></label>");
 
     text.put_str(b, "<label class=\"eco-sort perf-select\"><span class=\"label\">baseline</span><select name=\"ref\" data-pick-ref>");
-    var c: usize = item.first::usize;
-    for (c < (item.first + item.count)::usize) {
+    var by_lang:    [snapshot.MAX_COLUMNS]usize;
+    val lang_count: usize = compare.run_columns_by_language(data, r, ?by_lang[0], snapshot.MAX_COLUMNS);
+    var bi:         usize = 0;
+    for (bi < lang_count) {
+        val c:   usize            = by_lang[bi];
         val col: *snapshot.Column = snapshot.column(data, c);
         text.put_str(b, "<option value=\"");
         put_col_key(b, data, c);
@@ -1106,7 +1081,7 @@ fun put_run_section(b: *text.Buf, page: *Page) {
         }
         if (col.reference) { text.put_str(b, " · ref"); }
         text.put_str(b, "</option>");
-        c = c + 1;
+        bi = bi + 1;
     }
     text.put_str(b, "</select></label><button type=\"submit\" class=\"btn perf-apply\">apply</button></form></div>");
 

@@ -303,9 +303,9 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .perf-ov-cov { font-size: 11px; font-weight: 400; color: var(--text-faint); }
 .perf-micro-track { position: relative; display: block; width: 100%; height: 6px; background: #141414; }
 .perf-micro-track::after { content: ""; position: absolute; top: -2px; bottom: -2px; left: var(--ref-at, 50%); border-left: 1px solid var(--line-strong); pointer-events: none; }
-.perf-micro-bar { display: block; height: 100%; background: #7A7A7A; }
-.perf-micro-bar.is-base { background: var(--text); opacity: 0.88; }
-.perf-micro-bar.is-subject { background: var(--accent); }
+.perf-micro-bar { display: block; height: 100%; background: var(--bar-color, #7A7A7A); }
+.perf-micro-bar.is-base { --bar-color: var(--text); opacity: 0.88; }
+.perf-micro-bar.is-subject { --bar-color: var(--accent); }
 .perf-geomean-row { border-top: 1px solid var(--line-strong); background: #080808; }
 .perf-geomean-row .perf-sticky { background: #080808; padding: 12px 14px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); font-weight: 700; text-align: left; white-space: nowrap; }
 .perf-ov-note { max-width: 900px; }
@@ -332,9 +332,9 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .perf-bar-var { font-size: 12px; color: var(--text-faint); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .perf-bar-track { position: relative; height: 14px; background: #121212; }
 .perf-bar-track::after { content: ""; position: absolute; top: -4px; bottom: -4px; left: var(--ref-at, 50%); border-left: 1px dashed var(--line-strong); pointer-events: none; }
-.perf-bar-fill { display: block; height: 100%; background: #7A7A7A; }
-.perf-bar-row.is-base .perf-bar-fill { background: var(--text); opacity: 0.88; }
-.perf-bar-row.is-subject .perf-bar-fill { background: var(--accent); }
+.perf-bar-fill { display: block; height: 100%; background: var(--bar-color, #7A7A7A); }
+.perf-bar-row.is-base .perf-bar-fill { --bar-color: var(--text); opacity: 0.88; }
+.perf-bar-row.is-subject .perf-bar-fill { --bar-color: var(--accent); }
 .perf-bar-num { text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--text); display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
 .perf-bar-row.is-subject .perf-bar-num { font-weight: 700; }
 .perf-bar-cov { font-size: 11px; font-weight: 400; color: var(--text-faint); }
@@ -376,7 +376,9 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .perf-cell-bar { display: block; height: 100%; background: var(--bar-color, #7A7A7A); }
 .perf-cell.is-base .perf-cell-bar { --bar-color: rgba(255, 255, 255, 0.88); }
 .perf-cell.is-subject .perf-cell-bar { --bar-color: var(--accent); }
-.perf-cell-bar.is-clipped { background: linear-gradient(90deg, var(--bar-color, #7A7A7A) calc(100% - 7px), transparent calc(100% - 7px), transparent calc(100% - 4px), var(--bar-color, #7A7A7A) calc(100% - 4px)); }
+.perf-cell-bar.is-clipped,
+.perf-micro-bar.is-clipped,
+.perf-bar-fill.is-clipped { background: linear-gradient(90deg, var(--bar-color, #7A7A7A) calc(100% - 7px), transparent calc(100% - 7px), transparent calc(100% - 4px), var(--bar-color, #7A7A7A) calc(100% - 4px)); }
 
 .perf-ov-cell.is-best .perf-ov-val,
 .perf-cell.is-best .perf-cell-ratio { color: #D9B35F; font-weight: 700; }

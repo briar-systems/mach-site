@@ -5,7 +5,9 @@
 (function () {
   "use strict";
 
-  var DETAIL_SCALE_MAX = 3.0;
+  // the ratio every bar on the page ends at, past which a bar is drawn full and marked clipped
+  var SCALE_MAX = 3.0;
+  var REF_AT = fixed(100 / SCALE_MAX, 2) + "%";
   var SYS_NAMES = { linux: "Linux", darwin: "macOS", windows: "Windows", freebsd: "FreeBSD" };
   var ARCH_NAMES = { x86_64: "x86-64", aarch64: "Arm64", riscv64: "RISC-V 64" };
   var TIER_TITLES = { workload: "Real workloads", codegen: "Code generation" };
@@ -66,13 +68,12 @@
 
   function colKey(col) { return col.lang + ":" + col.variant; }
 
-  function niceAxisMax(m) {
-    if (m <= 1.35) { return 1.5; }
-    if (m <= 1.85) { return 2.0; }
-    if (m <= 2.35) { return 2.5; }
-    if (m <= 2.85) { return 3.0; }
-    if (m <= 3.85) { return 4.0; }
-    return Math.ceil(m);
+  // a bar for `ratio` on the fixed scale, full and clipped past it
+  function scaledBar(cls, ratio) {
+    var pct = ratio / SCALE_MAX * 100;
+    var bar = el("span", cls + (pct > 100 ? " is-clipped" : ""));
+    bar.style.width = fixed(Math.min(pct, 100), 2) + "%";
+    return bar;
   }
 
   function kernelInRun(run, k) {
@@ -143,6 +144,13 @@
       return langRank(data, run.cols[a].lang) - langRank(data, run.cols[b].lang) || a - b;
     });
     return [baseIdx].concat(same, rest);
+  }
+
+  // every column in language order, a language's variants in data order
+  function colsByLang(data, run) {
+    return run.cols.map(function (_, c) { return c; }).sort(function (a, b) {
+      return langRank(data, run.cols[a].lang) - langRank(data, run.cols[b].lang) || a - b;
+    });
   }
 
   function colsBySpeed(data, run, baseIdx, tier) {
@@ -334,20 +342,16 @@
       overviewHost.appendChild(controls);
 
       var shownRuns = data.runs.filter(matchesFilter);
-      var maxRatio = 1.25;
       var matrix = shownRuns.map(function (run) {
         var cells = data.langs.map(function (l) {
           var ci = langColumnInRun(data, run, l.lang, state.tier);
           if (ci < 0) { return null; }
           var m = pairMean(data, run, ci, run.ref, state.tier, null);
           if (m.n === 0) { return null; }
-          if (m.value > maxRatio) { maxRatio = m.value; }
           return { ci: ci, value: m.value, n: m.n, total: m.total, isBase: ci === run.ref, isSubj: data.subject === l.lang };
         });
         return { run: run, cells: cells };
       });
-      var scaleMax = maxRatio * 1.08;
-      var tickPct = fixed(100 / scaleMax, 2) + "%";
       var showIsa = state.level === "all" && levels.length > 1;
 
       var ovBar = el("div", "perf-ov-bar");
@@ -360,7 +364,7 @@
       var panel = el("div", "panel perf-runs-panel");
       var wrap = el("div", "perf-table-wrap");
       var table = el("table", "perf-runs-table");
-      table.style.setProperty("--ref-at", tickPct);
+      table.style.setProperty("--ref-at", REF_AT);
 
       var thead = el("thead");
       var headRow = el("tr");
@@ -426,9 +430,7 @@
             td.appendChild(nums);
             var track = el("span", "perf-micro-track");
             var barCls = "perf-micro-bar" + (cell.isSubj ? " is-subject" : cell.isBase ? " is-base" : "");
-            var bar = el("span", barCls);
-            bar.style.width = fixed(cell.value / scaleMax * 100, 2) + "%";
-            track.appendChild(bar);
+            track.appendChild(scaledBar(barCls, cell.value));
             td.appendChild(track);
           } else {
             td.appendChild(el("span", "perf-na", "-"));
@@ -462,9 +464,7 @@
             td.appendChild(gmNums);
             var track = el("span", "perf-micro-track");
             var barCls = "perf-micro-bar" + (data.subject === l.lang ? " is-subject" : l.reference ? " is-base" : "");
-            var bar = el("span", barCls);
-            bar.style.width = fixed(gm / scaleMax * 100, 2) + "%";
-            track.appendChild(bar);
+            track.appendChild(scaledBar(barCls, gm));
             td.appendChild(track);
           } else {
             td.appendChild(el("span", "perf-na", "-"));
@@ -484,14 +484,10 @@
     function renderSummaryCard(run, baseIdx, tier) {
       var sorted = colsBySpeed(data, run, baseIdx, tier);
       var total = 0;
-      var maxV = 1.0;
       sorted.forEach(function (s) {
         if (s.mean.total > total) { total = s.mean.total; }
-        if (s.mean.n > 0 && s.mean.value > maxV) { maxV = s.mean.value; }
       });
       if (total === 0) { return null; }
-      var axisMax = niceAxisMax(maxV);
-      var refPct = fixed(100 / axisMax, 2) + "%";
       var baseCol = run.cols[baseIdx];
       var baseSub = labelDiffers(baseCol)
         ? baseCol.title + " \u00b7 " + baseCol.label
@@ -507,7 +503,7 @@
       }
 
       var bars = el("div", "perf-bars");
-      bars.style.setProperty("--ref-at", refPct);
+      bars.style.setProperty("--ref-at", REF_AT);
 
       sorted.forEach(function (s) {
         var col = run.cols[s.idx];
@@ -521,9 +517,7 @@
 
         var track = el("div", "perf-bar-track");
         if (s.mean.n > 0) {
-          var fill = el("span", "perf-bar-fill");
-          fill.style.width = fixed(s.mean.value / axisMax * 100, 2) + "%";
-          track.appendChild(fill);
+          track.appendChild(scaledBar("perf-bar-fill", s.mean.value));
         }
         row.appendChild(track);
 
@@ -544,9 +538,9 @@
       axis.setAttribute("aria-hidden", "true");
       axis.appendChild(el("span", null, "0x"));
       var mid = el("span", null, "1.0x");
-      mid.style.left = refPct;
+      mid.style.left = REF_AT;
       axis.appendChild(mid);
-      axis.appendChild(el("span", null, fixed(axisMax, 1) + "x"));
+      axis.appendChild(el("span", null, fixed(SCALE_MAX, 1) + "x"));
       bars.appendChild(axis);
 
       card.appendChild(bars);
@@ -653,7 +647,7 @@
       if (state.display === "ratio") { tableCls += " perf-mode-ratio"; }
       else if (state.display === "time") { tableCls += " perf-mode-time"; }
       var table = el("table", tableCls);
-      table.style.setProperty("--ref-at", fixed(100 / DETAIL_SCALE_MAX, 2) + "%");
+      table.style.setProperty("--ref-at", REF_AT);
 
       var thead = el("thead");
       var htr = el("tr");
@@ -701,15 +695,10 @@
             nums.appendChild(el("span", "perf-cell-time", formatTime(ns)));
             if (baseNs > 0) {
               var ratio = ns / baseNs;
-              var pct = ratio / DETAIL_SCALE_MAX * 100;
-              var over = pct > 100;
-              if (over) { pct = 100; }
               nums.appendChild(el("span", "perf-cell-ratio", formatRatio(ratio)));
               td.appendChild(nums);
               var track = el("span", "perf-cell-track");
-              var bar = el("span", "perf-cell-bar" + (over ? " is-clipped" : ""));
-              bar.style.width = fixed(pct, 2) + "%";
-              track.appendChild(bar);
+              track.appendChild(scaledBar("perf-cell-bar", ratio));
               td.appendChild(track);
             } else {
               td.appendChild(nums);
@@ -846,7 +835,8 @@
       var refSel = el("select");
       refSel.name = "ref";
       refSel.setAttribute("data-pick-ref", "");
-      run.cols.forEach(function (col, ci) {
+      colsByLang(data, run).forEach(function (ci) {
+        var col = run.cols[ci];
         var text = col.title
           + (labelDiffers(col) ? " (" + col.label + ")" : "")
           + (col.reference ? " \u00b7 ref" : "");
@@ -873,7 +863,8 @@
 
       var dl = el("dl", "perf-toolchains");
       var seenTool = {};
-      run.cols.forEach(function (col) {
+      colsByLang(data, run).forEach(function (ci) {
+        var col = run.cols[ci];
         // a language that sat the run out shows why in place of a toolchain
         var full = col.satOut ? "absent: " + col.satOut : col.toolchain + (col.components ? ", " + col.components : "");
         var key = col.lang + "|" + full;
