@@ -25,6 +25,27 @@
     return node;
   }
 
+  // the language's mark when the page's sprite holds a #lang-<key> symbol, as the server decides
+  function langIcon(lang) {
+    if (!lang || !document.getElementById("lang-" + lang)) { return null; }
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "perf-lang-icon");
+    svg.setAttribute("aria-hidden", "true");
+    var use = document.createElementNS(ns, "use");
+    use.setAttribute("href", "#lang-" + lang);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  function titled(cls, lang, title) {
+    var span = el("span", cls);
+    var icon = langIcon(lang);
+    if (icon) { span.appendChild(icon); }
+    span.appendChild(document.createTextNode(title));
+    return span;
+  }
+
   function formatTarget(target) {
     var idx = target.indexOf("-");
     if (idx < 0) { return target; }
@@ -205,6 +226,8 @@
     var overviewHost = root.querySelector("#perf-overview");
     var runHost = root.querySelector("#run");
     if (!overviewHost || !runHost) { return; }
+    // the server's note, kept across redraws
+    var note = overviewHost.querySelector(".perf-ov-note");
 
     var state = {
       tier: data.defaults.tier,
@@ -361,7 +384,7 @@
         else if (l.reference) { cls += " is-base"; }
         var th = el("th", cls);
         th.scope = "col";
-        th.appendChild(el("span", "perf-col-title", l.title));
+        th.appendChild(titled("perf-col-title", l.lang, l.title));
         if (l.reference) {
           th.appendChild(el("span", "perf-col-sub", shortLabel(l) + " (ref)"));
         }
@@ -458,8 +481,7 @@
       wrap.appendChild(table);
       panel.appendChild(wrap);
       overviewHost.appendChild(panel);
-      overviewHost.appendChild(el("p", "note perf-ov-note",
-        "Every column in a run is timed on the same machine in interleaved passes, reporting the fastest round. Ratios are geometric means relative to each run's reference (1.00x), so lower is faster. Cross-run geomeans appear only for languages measured in every listed run. Select a run to inspect its benchmarks below."));
+      if (note) { overviewHost.appendChild(note); }
     }
 
     function renderSummaryCard(run, baseIdx, tier) {
@@ -496,7 +518,7 @@
         var rowCls = "perf-bar-row" + (isSubj ? " is-subject" : s.idx === baseIdx ? " is-base" : "");
         var row = el("div", rowCls);
         var who = el("div", "perf-bar-who");
-        who.appendChild(el("span", "perf-bar-lang", col.title));
+        who.appendChild(titled("perf-bar-lang", col.lang, col.title));
         who.appendChild(el("span", "perf-bar-var", shortLabel(col)));
         row.appendChild(who);
 
@@ -646,7 +668,7 @@
         var isSubj = data.subject && col.lang === data.subject;
         var th = el("th", "perf-col-head" + (isSubj ? " is-subject" : ci === baseIdx ? " is-base" : ""));
         th.scope = "col";
-        th.appendChild(el("span", "perf-col-title", col.title));
+        th.appendChild(titled("perf-col-title", col.lang, col.title));
         th.appendChild(el("span", "perf-col-sub", shortLabel(col) + (ci === baseIdx ? " (1.00x)" : "")));
         htr.appendChild(th);
       });

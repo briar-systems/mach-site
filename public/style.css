@@ -282,6 +282,7 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .perf-table-wrap { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .perf-sticky { position: sticky; left: 0; z-index: 2; background: var(--bg); }
 .perf-col-title { display: block; font-size: 14px; font-weight: 700; color: var(--text); }
+.perf-lang-icon { display: inline-block; width: 1em; height: 1em; margin-right: 0.45em; vertical-align: -0.125em; fill: currentColor; }
 .perf-col-sub { display: block; font-size: 12px; font-weight: 400; color: var(--text-faint); margin-top: 2px; }
 .perf-na { color: var(--text-faint); font-size: 13px; }
 
