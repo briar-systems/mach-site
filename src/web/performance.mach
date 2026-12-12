@@ -27,7 +27,7 @@ use std.types.view;
 #[embed("performance.html")]
 val TEMPLATE: [_]u8;
 
-# bar cap for detailed benchmark tables (ratios above this saturate and mark clipped)
+# the ratio a benchmark table's bars end at, past which a bar is marked clipped
 val DETAIL_SCALE_MAX: f64 = 3.0;
 
 # what the query string asks for. an empty field uses its default
@@ -195,7 +195,7 @@ pub fun select(page: *Page) {
         i = i + 1;
     }
 
-    # pick the selected run: explicit `run` first, then `target`, then first matching the filters
+    # the selected run: the asked run, else the asked target, else linux x86-64, else the first shown
     val named: opt[usize] = find_run_by_name(page.data, page.ask.run);
     if (sel named.some) {
         page.selected_run = named.some;
@@ -300,12 +300,6 @@ fun put_ratio(b: *text.Buf, ratio: f64) {
     text.put_byte(b, 'x');
 }
 
-fun put_time(b: *text.Buf, ns: f64) {
-    if (ns > 0.0)              { text.put_duration(b, ns); }
-    or (ns == snapshot.ABSENT) { text.put_str(b, "n/a"); }
-    or                         { text.put_str(b, "-"); }
-}
-
 fun put_col_key(b: *text.Buf, data: *u8, col: usize) {
     val c: *snapshot.Column = snapshot.column(data, col);
     text.put_html(b, s(data, c.lang));
@@ -377,7 +371,8 @@ fun nice_axis_max(m: f64) f64 {
     if (m <= 2.35) { ret 2.5; }
     if (m <= 2.85) { ret 3.0; }
     if (m <= 3.85) { ret 4.0; }
-    val whole: u64 = (m + 0.99)::u64;
+    val whole: u64 = m::u64;
+    if (whole::f64 < m) { ret (whole + 1)::f64; }
     ret whole::f64;
 }
 
@@ -392,7 +387,7 @@ fun tier_kernel_count(data: *u8, tier: view.View) usize {
     ret count;
 }
 
-# release tag + date beside the page title
+# the release tag and its date beside the page title
 fun put_release(b: *text.Buf, page: *Page) {
     val data: *u8              = page.data;
     val head: *snapshot.Header = head_of(page);
@@ -436,7 +431,6 @@ fun put_overview(b: *text.Buf, page: *Page) {
     val cur_run: view.View        = s(data, snapshot.run(data, page.selected_run).name);
     text.put_str(b, "<div class=\"perf-overview\" id=\"perf-overview\"><div class=\"perf-controls\">");
 
-    # tier tabs
     text.put_str(b, "<div class=\"perf-chips\" role=\"group\" aria-label=\"Benchmark tier\">");
     var ti: usize = 0;
     for (ti < page.tier_count) {
@@ -456,7 +450,6 @@ fun put_overview(b: *text.Buf, page: *Page) {
     }
     text.put_str(b, "</div>");
 
-    # ISA level and mode filters (only when more than one exists)
     if (page.level_count > 1 || page.mode_count > 1) {
         text.put_str(b, "<div class=\"perf-chips perf-chips-right\">");
         if (page.level_count > 1) {
@@ -506,7 +499,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
     }
     text.put_str(b, "</div>");
 
-    # compute shared scale across all visible runs and languages
+    # one scale for every visible run and language
     var shown_runs:  [snapshot.MAX_RUNS]usize;
     var shown_count: usize = 0;
     var max_ratio:   f64   = 1.25;
@@ -565,7 +558,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
     }
     text.put_str(b, "</tr></thead><tbody>");
 
-    # track cross-run geomeans per language (only reported when present in all displayed runs)
+    # cross-run geomeans, shown only for a language in every listed run
     var lang_log_sum: [snapshot.MAX_COLUMNS]f64;
     var lang_seen:    [snapshot.MAX_COLUMNS]usize;
     var si:           usize = 0;
@@ -575,7 +568,7 @@ fun put_overview(b: *text.Buf, page: *Page) {
         val refc:     usize         = item.reference::usize;
         val sel_this: bool          = ri == page.selected_run;
 
-        # find fastest ratio in this row for factual highlight
+        # the row's fastest ratio, which is highlighted
         var row_min: f64  = 0.0;
         var has_min: bool = false;
         var vals:    [snapshot.MAX_COLUMNS]f64;
@@ -891,7 +884,7 @@ fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usiz
                     text.put_str(b, "</tr>");
                 }
 
-                # find fastest time in this row for factual highlight
+                # the row's fastest time, which is highlighted
                 var row_min: f64  = 0.0;
                 var has_any: bool = false;
                 ci = 0;
@@ -921,7 +914,7 @@ fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usiz
                     text.put_str(b, "\">");
                     if (ns > 0.0) {
                         text.put_str(b, "<div class=\"perf-cell-nums\"><span class=\"perf-cell-time\">");
-                        put_time(b, ns);
+                        text.put_duration(b, ns);
                         text.put_str(b, "</span>");
                         if (base_ns > 0.0) {
                             val ratio: f64  = ns / base_ns;
@@ -970,7 +963,7 @@ fun put_tier_table(b: *text.Buf, page: *Page, r: usize, base: usize, cols: *usiz
     text.put_str(b, "</tr></tfoot></table></div></div></div>");
 }
 
-# selected run deep-dive: header, controls, summary bar cards, toolchains, benchmark tables
+# the selected run: its header, pickers, summary cards, toolchains and benchmark tables
 fun put_run_section(b: *text.Buf, page: *Page) {
     val data: *u8              = page.data;
     val head: *snapshot.Header = head_of(page);
@@ -1001,7 +994,6 @@ fun put_run_section(b: *text.Buf, page: *Page) {
     text.put_u64(b, item.reps::u64);
     text.put_str(b, " reps</p></div>");
 
-    # run & baseline selector form
     text.put_str(b, "<form class=\"perf-toolbar\" method=\"get\" action=\"/performance/#run\">");
     if (!text.same(page.active_tier, page.default_tier)) {
         text.put_str(b, "<input type=\"hidden\" name=\"tier\" value=\"");
@@ -1063,7 +1055,6 @@ fun put_run_section(b: *text.Buf, page: *Page) {
     }
     text.put_str(b, "</select></label><button type=\"submit\" class=\"btn perf-apply\">apply</button></form></div>");
 
-    # head-to-head summary bar cards for every tier side by side
     text.put_str(b, "<div class=\"perf-summaries\">");
     var ti: usize = 0;
     for (ti < page.tier_count) {
@@ -1074,10 +1065,9 @@ fun put_run_section(b: *text.Buf, page: *Page) {
 
     put_toolchains(b, page, r);
 
-    # benchmark breakdown controls (populated/activated by perf.js, hidden without js)
+    # perf.js fills and shows the breakdown controls
     text.put_str(b, "<div class=\"perf-bench-bar\" data-bench-bar hidden></div>");
 
-    # unified per-tier benchmark tables
     var cols:      [snapshot.MAX_COLUMNS]usize;
     val col_count: usize = compare.run_columns_ordered(data, r, base, ?cols[0],
         snapshot.MAX_COLUMNS);

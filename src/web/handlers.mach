@@ -256,8 +256,8 @@ pub fun ecosystem(ctx: ptr, request_context: *context.Context, slot: *ptr) handl
     ret respond(request_context, 200, "text/html", text.written(?b));
 }
 
-# GET /performance/: mach-bench's latest results, at the target, language and
-# settings the query asks for
+# GET /performance/: mach-bench's latest results, at the run, tier, level, mode
+# and baseline the query asks for
 pub fun performance_page(ctx: ptr, request_context: *context.Context, slot: *ptr)
     handler.Result {
     @slot = nil;

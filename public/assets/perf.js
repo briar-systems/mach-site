@@ -37,14 +37,20 @@
   function tierProse(tier) { return TIER_PROSE[tier] || ""; }
   function tierShort(tier) { return TIER_SHORT[tier] || ""; }
 
-  function formatRatio(v) { return v.toFixed(2) + "x"; }
+  // rounds half up as the server's text.put_fixed does, so both renderings print the same digits
+  function fixed(v, places) {
+    var scale = Math.pow(10, places);
+    return (Math.floor(Math.max(v, 0) * scale + 0.5) / scale).toFixed(places);
+  }
+
+  function formatRatio(v) { return fixed(v, 2) + "x"; }
 
   function formatTime(ns) {
     if (ns === -1) { return "n/a"; }
     if (ns == null || ns <= 0) { return "-"; }
-    if (ns < 1000) { return ns.toFixed(1) + " ns"; }
-    if (ns < 1000000) { return (ns / 1000).toFixed(2) + " us"; }
-    return (ns / 1000000).toFixed(2) + " ms";
+    if (ns < 1000) { return fixed(ns, 1) + " ns"; }
+    if (ns < 1000000) { return fixed(ns / 1000, 2) + " us"; }
+    return fixed(ns / 1000000, 2) + " ms";
   }
 
   function labelDiffers(col) {
@@ -63,7 +69,7 @@
     if (m <= 2.35) { return 2.5; }
     if (m <= 2.85) { return 3.0; }
     if (m <= 3.85) { return 4.0; }
-    return Math.ceil(m + 0.5);
+    return Math.ceil(m);
   }
 
   function kernelInRun(run, k) {
@@ -270,7 +276,6 @@
     function renderOverview() {
       overviewHost.textContent = "";
 
-      // controls row
       var controls = el("div", "perf-controls");
       var tierGroup = el("div", "perf-chips");
       tierGroup.setAttribute("role", "group");
@@ -327,7 +332,7 @@
         return { run: run, cells: cells };
       });
       var scaleMax = maxRatio * 1.08;
-      var tickPct = (100 / scaleMax).toFixed(2) + "%";
+      var tickPct = fixed(100 / scaleMax, 2) + "%";
       var showIsa = state.level === "all" && levels.length > 1;
 
       var ovBar = el("div", "perf-ov-bar");
@@ -409,7 +414,7 @@
             var track = el("span", "perf-micro-track");
             var barCls = "perf-micro-bar" + (cell.isSubj ? " is-subject" : cell.isBase ? " is-base" : "");
             var bar = el("span", barCls);
-            bar.style.width = (cell.value / scaleMax * 100).toFixed(2) + "%";
+            bar.style.width = fixed(cell.value / scaleMax * 100, 2) + "%";
             track.appendChild(bar);
             td.appendChild(track);
           } else {
@@ -438,7 +443,7 @@
             var track = el("span", "perf-micro-track");
             var barCls = "perf-micro-bar" + (data.subject === l.lang ? " is-subject" : l.reference ? " is-base" : "");
             var bar = el("span", barCls);
-            bar.style.width = (gm / scaleMax * 100).toFixed(2) + "%";
+            bar.style.width = fixed(gm / scaleMax * 100, 2) + "%";
             track.appendChild(bar);
             td.appendChild(track);
           } else {
@@ -467,7 +472,7 @@
       });
       if (total === 0) { return null; }
       var axisMax = niceAxisMax(maxV);
-      var refPct = (100 / axisMax).toFixed(2) + "%";
+      var refPct = fixed(100 / axisMax, 2) + "%";
       var baseCol = run.cols[baseIdx];
       var baseSub = labelDiffers(baseCol)
         ? baseCol.title + " \u00b7 " + baseCol.label
@@ -498,7 +503,7 @@
         var track = el("div", "perf-bar-track");
         if (s.mean.n > 0) {
           var fill = el("span", "perf-bar-fill");
-          fill.style.width = (s.mean.value / axisMax * 100).toFixed(2) + "%";
+          fill.style.width = fixed(s.mean.value / axisMax * 100, 2) + "%";
           track.appendChild(fill);
         }
         row.appendChild(track);
@@ -522,7 +527,7 @@
       var mid = el("span", null, "1.0x");
       mid.style.left = refPct;
       axis.appendChild(mid);
-      axis.appendChild(el("span", null, axisMax.toFixed(1) + "x"));
+      axis.appendChild(el("span", null, fixed(axisMax, 1) + "x"));
       bars.appendChild(axis);
 
       card.appendChild(bars);
@@ -548,7 +553,6 @@
         left.appendChild(b);
       });
 
-      // group chips when filtered to a tier or overall
       var availGroups = data.groups.filter(function (g, gi) {
         if (state.benchTier !== "all" && g.tier !== state.benchTier) { return false; }
         return data.kernels.some(function (k, ki) { return k.group === gi && kernelInRun(run, ki); });
@@ -607,7 +611,7 @@
       var check = pairMean(data, run, baseIdx, baseIdx, tier, null);
       if (check.total === 0) { return null; }
 
-      // pick column used when sorting by ratio (subject if not base, else first non-base)
+      // the column a ratio sort reads: the subject's unless it is the base, else the first other
       var sortCol = cols.find(function (ci) {
         return ci !== baseIdx && data.subject && run.cols[ci].lang === data.subject;
       });
@@ -630,7 +634,7 @@
       if (state.display === "ratio") { tableCls += " perf-mode-ratio"; }
       else if (state.display === "time") { tableCls += " perf-mode-time"; }
       var table = el("table", tableCls);
-      table.style.setProperty("--ref-at", (100 / DETAIL_SCALE_MAX).toFixed(2) + "%");
+      table.style.setProperty("--ref-at", fixed(100 / DETAIL_SCALE_MAX, 2) + "%");
 
       var thead = el("thead");
       var htr = el("tr");
@@ -685,7 +689,7 @@
               td.appendChild(nums);
               var track = el("span", "perf-cell-track");
               var bar = el("span", "perf-cell-bar" + (over ? " is-clipped" : ""));
-              bar.style.width = pct.toFixed(2) + "%";
+              bar.style.width = fixed(pct, 2) + "%";
               track.appendChild(bar);
               td.appendChild(track);
             } else {
@@ -775,7 +779,6 @@
       var baseIdx = currentBaseIndex(run);
       runHost.textContent = "";
 
-      // header + toolbar
       var head = el("div", "perf-run-head");
       var titleCol = el("div", "section-head");
       titleCol.appendChild(el("p", "label", "run breakdown"));
@@ -837,7 +840,6 @@
       head.appendChild(form);
       runHost.appendChild(head);
 
-      // summary cards
       var summaries = el("div", "perf-summaries");
       data.tiers.forEach(function (t) {
         var card = renderSummaryCard(run, baseIdx, t);
@@ -845,7 +847,6 @@
       });
       runHost.appendChild(summaries);
 
-      // deduplicated toolchains
       var dl = el("dl", "perf-toolchains");
       var seenTool = {};
       run.cols.forEach(function (col) {
@@ -860,10 +861,8 @@
       });
       runHost.appendChild(dl);
 
-      // breakdown filter bar
       runHost.appendChild(renderBenchBar(run));
 
-      // per-tier tables
       var cols = orderedCols(data, run, baseIdx);
       var tiersWrap = el("div", "perf-tiers");
       tiersWrap.id = "perf-tiers";
@@ -880,13 +879,44 @@
       renderRun();
     }
 
+    // a selector for the focused control, so a redraw that replaces it can focus its successor
+    var KEYED = ["data-tier", "data-level", "data-mode", "data-bench-tier", "data-bench-group", "data-bench-display"];
+    var PLAIN = ["data-pick-run", "data-pick-ref", "data-bench-sort"];
+
+    function focusKey() {
+      var node = document.activeElement;
+      if (!node || !root.contains(node)) { return null; }
+      var i;
+      for (i = 0; i < KEYED.length; i++) {
+        if (node.hasAttribute(KEYED[i])) {
+          return "[" + KEYED[i] + "=\"" + CSS.escape(node.getAttribute(KEYED[i])) + "\"]";
+        }
+      }
+      for (i = 0; i < PLAIN.length; i++) {
+        if (node.hasAttribute(PLAIN[i])) { return "[" + PLAIN[i] + "]"; }
+      }
+      var row = node.closest(".perf-run-row[data-run]");
+      if (row) {
+        return ".perf-run-row[data-run=\"" + CSS.escape(row.getAttribute("data-run")) + "\"] .perf-run-link";
+      }
+      return null;
+    }
+
+    function redraw(render) {
+      var key = focusKey();
+      render();
+      if (!key) { return; }
+      var next = root.querySelector(key);
+      if (next) { next.focus({ preventScroll: true }); }
+    }
+
     root.addEventListener("click", function (e) {
       var tierLink = e.target.closest("[data-tier]");
       if (tierLink) {
         e.preventDefault();
         state.tier = tierLink.getAttribute("data-tier");
         pushUrl();
-        renderOverview();
+        redraw(renderOverview);
         return;
       }
       var levelLink = e.target.closest("[data-level]");
@@ -901,7 +931,7 @@
           }
         }
         pushUrl();
-        renderAll();
+        redraw(renderAll);
         return;
       }
       var modeLink = e.target.closest("[data-mode]");
@@ -916,7 +946,7 @@
           }
         }
         pushUrl();
-        renderAll();
+        redraw(renderAll);
         return;
       }
       var runRow = e.target.closest(".perf-run-row[data-run]");
@@ -931,7 +961,7 @@
             state.ref = "";
           }
           pushUrl();
-          renderAll();
+          redraw(renderAll);
         }
         return;
       }
@@ -939,19 +969,19 @@
       if (bTier) {
         state.benchTier = bTier.getAttribute("data-bench-tier");
         state.benchGroup = "all";
-        renderRun();
+        redraw(renderRun);
         return;
       }
       var bGrp = e.target.closest("[data-bench-group]");
       if (bGrp) {
         state.benchGroup = bGrp.getAttribute("data-bench-group");
-        renderRun();
+        redraw(renderRun);
         return;
       }
       var bDisp = e.target.closest("[data-bench-display]");
       if (bDisp) {
         state.display = bDisp.getAttribute("data-bench-display");
-        renderRun();
+        redraw(renderRun);
       }
     });
 
@@ -965,7 +995,7 @@
           state.ref = "";
         }
         pushUrl();
-        renderAll();
+        redraw(renderAll);
         return;
       }
       if (e.target.matches("[data-pick-ref]")) {
@@ -973,12 +1003,12 @@
         var val = e.target.value;
         state.ref = val === colKey(run.cols[run.ref]) ? "" : val;
         pushUrl();
-        renderRun();
+        redraw(renderRun);
         return;
       }
       if (e.target.matches("[data-bench-sort]")) {
         state.sort = e.target.value;
-        renderRun();
+        redraw(renderRun);
       }
     });
 
@@ -988,14 +1018,14 @@
 
     window.addEventListener("popstate", function () {
       syncFromLocation();
-      renderAll();
+      redraw(renderAll);
     });
 
     syncFromLocation();
     root.classList.add("is-live");
     renderAll();
 
-    // refine architecture asynchronously where browsers expose high-entropy client hints
+    // refine the architecture where the browser exposes high-entropy client hints
     if (!userPickedRun && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
       navigator.userAgentData.getHighEntropyValues(["architecture", "platform"]).then(function (hints) {
         if (userPickedRun) { return; }
@@ -1010,7 +1040,7 @@
         var refined = pickForPlatform(matching.length ? matching : data.runs, { os: os, arch: arch });
         if (refined && refined.name !== state.run) {
           state.run = refined.name;
-          renderAll();
+          redraw(renderAll);
         }
       }).catch(function () {});
     }

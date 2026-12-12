@@ -17,7 +17,7 @@ use std.types.string.str;
 use std.types.view;
 
 # the tier led with when present
-pub val HEADLINE_TIER: [_]u8 = "workload";
+val HEADLINE_TIER: [_]u8 = "workload";
 
 # a geomean of ratios (`col / base`), over `n` of the `total` kernels covered
 pub rec Mean {
@@ -39,7 +39,7 @@ fun empty() view.View {
 }
 
 # the headline tier when any kernel is in it, else the first kernel's tier
-pub fun headline_tier(data: *u8) view.View {
+fun headline_tier(data: *u8) view.View {
     val head: *snapshot.Header = data::*snapshot.Header;
     val tier: view.View        = view.view((?HEADLINE_TIER[0])::*char, $length_of(HEADLINE_TIER));
     var k:    usize            = 0;
@@ -135,14 +135,12 @@ pub fun all_languages(data: *u8, output: *usize, capacity: usize) usize {
 pub val BY_TARGET: u8 = 0;
 pub val BY_LEVEL:  u8 = 1;
 pub val BY_MODE:   u8 = 2;
-pub val BY_SETUP:  u8 = 3;
 
 pub fun run_field(data: *u8, r: usize, which: u8) view.View {
     val item: *snapshot.Run = snapshot.run(data, r);
     if (which == BY_TARGET) { ret s(data, item.target); }
     if (which == BY_LEVEL)  { ret s(data, item.level); }
-    if (which == BY_MODE)   { ret s(data, item.mode); }
-    ret setup(data, r);
+    ret s(data, item.mode);
 }
 
 # the distinct values of a run field, each as the first run holding it

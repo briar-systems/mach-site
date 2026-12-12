@@ -57,7 +57,8 @@ function geomean(run, admits) {
   return Math.exp(ratios.reduce((sum, x) => sum + Math.log(x), 0) / ratios.length);
 }
 
-const fixed = (x) => x.toFixed(2) + "x";
+// rounds half up as the server does
+const fixed = (x) => (Math.floor(x * 100 + 0.5) / 100).toFixed(2) + "x";
 
 test("the fixture's geomeans are the ones mach-bench 0.6.1 published", () => {
   // summary.md of mach-bench v0.6.1, for the two runs the fixture holds
@@ -136,14 +137,41 @@ function checkOverview(page, doc) {
     assert.ok(found > at, `${lang} column header in order`);
     at = found;
   }
-  // each run's workload geomean against its reference appears directly in the table
-  for (const run of m.runs) {
+  // every run's row holds each language's workload geomean against the run's
+  // reference, the reference's own column or else the language's fastest variant
+  const workload = (k) => k.tier === "workload";
+  const rows = [...page.matchAll(/<tr class="perf-run-row[^"]*" data-run="([^"]*)">(.*?)<\/tr>/g)];
+  assert.deepEqual(rows.map((r) => r[1]), m.runs, "a row for every run, in order");
+  const logs = new Map(m.langs.map((l) => [l, []]));
+  for (const [, run, row] of rows) {
     const ref = m.refCol(run);
-    const subj = m.columns.find(([r, l]) => r === run && l === m.subject);
-    const val = fixed(m.mean(subj, ref, (k) => k.tier === "workload"));
-    assert.ok(page.includes(`data-run="${run}"`), `run row for ${run}`);
-    assert.ok(page.includes(`<span class="perf-ov-val">${val}</span>`), `${run} subject geomean ${val}`);
+    const cells = [...row.matchAll(/<td class="perf-ov-cell[^"]*">(.*?)<\/td>/g)].map((c) => c[1]);
+    assert.equal(cells.length, m.langs.length, `${run}: a cell for every language`);
+    m.langs.forEach((lang, i) => {
+      const own = lang === ref[1] ? [ref] : m.columns.filter(([r, l]) => r === run && l === lang);
+      const values = own.map((c) => m.mean(c, ref, workload)).filter((v) => v !== null);
+      if (!values.length) {
+        assert.ok(cells[i].includes('<span class="perf-na">-</span>'), `${run}: ${lang} is not measured`);
+        return;
+      }
+      const value = Math.min(...values);
+      logs.get(lang).push(Math.log(value));
+      assert.ok(cells[i].startsWith(`<div class="perf-ov-nums"><span class="perf-ov-val">${fixed(value)}</span>`),
+        `${run}: ${lang} ${fixed(value)}`);
+    });
   }
+  // the geomean across runs, only for a language measured in every run
+  const foot = page.match(/<tr class="perf-geomean-row">.*?<\/tr>/)[0];
+  const feet = [...foot.matchAll(/<td class="perf-ov-cell">(.*?)<\/td>/g)].map((c) => c[1]);
+  m.langs.forEach((lang, i) => {
+    const seen = logs.get(lang);
+    if (seen.length === m.runs.length) {
+      const value = Math.exp(seen.reduce((x, y) => x + y, 0) / seen.length);
+      assert.ok(feet[i].includes(`<span class="perf-ov-val">${fixed(value)}</span>`), `${lang} across runs ${fixed(value)}`);
+    } else {
+      assert.ok(feet[i].includes(`<span class="perf-na">${seen.length}/${m.runs.length} runs</span>`), `${lang} in ${seen.length} runs`);
+    }
+  });
   return m;
 }
 
@@ -151,7 +179,7 @@ function checkKernel(page, m, run, lang, variant, kernel, baseCol) {
   const base = baseCol || m.refCol(run);
   const mine = m.times.get(`${run}|${lang}|${variant}|${kernel}`);
   const ref = m.times.get(`${base.join("|")}|${kernel}`);
-  const us = (ns) => `${(ns / 1000).toFixed(2)} us`;
+  const us = (ns) => `${fixed(ns / 1000).slice(0, -1)} us`;
   assert.ok(page.includes(`<th scope="row" class="perf-sticky">${kernel}</th>`), `kernel row ${kernel}`);
   assert.ok(page.includes(`<span class="perf-cell-time">${us(mine)}</span><span class="perf-cell-ratio">${fixed(mine / ref)}</span>`),
     `${kernel} ${lang} ${us(mine)} ${fixed(mine / ref)}`);
