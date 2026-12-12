@@ -4,8 +4,8 @@
 # doc/results.md in mach-bench describes: {"schema": 1, "records": [...]}, one
 # record per kernel, run, language and variant. the records are reduced to the
 # runs, each run's columns (a language's variant), the kernels and their
-# groups, and one time per column and kernel. a ratio is a column's time over
-# its run's reference column's, taken only within one run.
+# groups, and one time per column and kernel. site.bench.compare reads the
+# comparisons from it.
 #
 # the layout is a header, then fixed tables of runs, columns, kernels and
 # groups, then the times, then the strings, all in one position-independent
@@ -15,8 +15,7 @@ use json.decode;
 use json.error;
 use json.parse;
 use json_value: json.value;
-use math.scalar;
-use A: std.allocator;
+use A:          std.allocator;
 use std.types.bool.bool;
 use std.types.bool.false;
 use std.types.bool.true;
@@ -187,49 +186,6 @@ pub fun in_run(data: *u8, r: *Run, kern: usize) bool {
         c = c + 1;
     }
     ret false;
-}
-
-# a column's time over its run's reference's for one kernel, when both measured it
-pub fun ratio(data: *u8, col: usize, kern: usize, output: *f64) bool {
-    val owner: *Run = run(data, column(data, col).run::usize);
-    if (!owner.has_reference) { ret false; }
-    val a: f64 = cell(data, col, kern);
-    val b: f64 = cell(data, owner.reference::usize, kern);
-    if (a < 0.0 || b <= 0.0) { ret false; }
-    @output = a / b;
-    ret true;
-}
-
-# a geomean of ratios, over `n` of the `total` kernels it was asked to cover
-pub rec Mean {
-    value: f64;
-    n:     usize;
-    total: usize;
-}
-
-# a column's geomean against its run's reference over the kernels of the run
-# that a tier and a group admit. an empty tier or group admits every one
-pub fun geomean(data: *u8, col: usize, tier: view.View, grp: opt[usize]) Mean {
-    val head:  *Header = data::*Header;
-    val owner: *Run    = run(data, column(data, col).run::usize);
-    var sum:   f64     = 0.0;
-    var mean:  Mean    = Mean{value: 0.0, n: 0, total: 0};
-    var k:     usize   = 0;
-    for (k < head.kernels::usize) {
-        val item: *Kernel = kernel(data, k);
-        k = k + 1;
-        if (tier.len != 0 && !same(string(data, item.tier), tier)) { cnt; }
-        if ((sel grp.some) && item.group::usize != grp.some)       { cnt; }
-        if (!in_run(data, owner, k - 1))                           { cnt; }
-        mean.total = mean.total + 1;
-        var x: f64 = 0.0;
-        if (ratio(data, col, k - 1, ?x)) {
-            sum    = sum + scalar.ln_f64(x);
-            mean.n = mean.n + 1;
-        }
-    }
-    if (mean.n != 0) { mean.value = scalar.exp_f64(sum / mean.n::f64); }
-    ret mean;
 }
 
 rec Builder {

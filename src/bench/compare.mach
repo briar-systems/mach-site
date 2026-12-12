@@ -37,13 +37,20 @@ pub rec Settings {
     variant: view.View;
 }
 
+# a geomean of ratios, over `n` of the `total` kernels it was asked to cover
+pub rec Mean {
+    value: f64;
+    n:     usize;
+    total: usize;
+}
+
 # the subject and one language's column in one run, and the geomean of the
 # subject's time over the language's across the kernels asked about
 pub rec Pair {
     run:     usize;
     subject: usize;
     other:   usize;
-    mean:    snapshot.Mean;
+    mean:    Mean;
 }
 
 fun s(data: *u8, value: snapshot.Ref) view.View {
@@ -205,11 +212,11 @@ fun variant_allowed(data: *u8, col: usize, settings: *Settings) bool {
 # the geomean of one column's time over another's in the same run, over the
 # kernels a tier and a group admit that the run measured. an empty tier or a
 # missing group admits every one
-pub fun pair_mean(data: *u8, a: usize, b: usize, tier: view.View, grp: opt[usize]) snapshot.Mean {
+pub fun pair_mean(data: *u8, a: usize, b: usize, tier: view.View, grp: opt[usize]) Mean {
     val head:  *snapshot.Header = data::*snapshot.Header;
     val owner: *snapshot.Run    = snapshot.run(data, snapshot.column(data, a).run::usize);
     var sum:   f64              = 0.0;
-    var mean:  snapshot.Mean    = snapshot.Mean{value: 0.0, n: 0, total: 0};
+    var mean:  Mean             = Mean{value: 0.0, n: 0, total: 0};
     var k:     usize            = 0;
     for (k < head.kernels::usize) {
         val item: *snapshot.Kernel = snapshot.kernel(data, k);
@@ -269,7 +276,7 @@ pub fun choose(data: *u8, target: view.View, lang: view.View, settings: *Setting
             val col: usize = c;
             c = c + 1;
             if (!text.same(lang_of(data, col), lang) || !variant_allowed(data, col, settings)) { cnt; }
-            val mean: snapshot.Mean = pair_mean(data, own.some, col, tier, opt[usize].none{});
+            val mean: Mean = pair_mean(data, own.some, col, tier, opt[usize].none{});
             if (mean.n == 0) { cnt; }
             # the larger the subject's time over the language's, the better the language does
             if ((sel best.none) || mean.value > top) {

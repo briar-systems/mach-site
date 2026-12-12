@@ -328,7 +328,7 @@ pre.code { padding: 20px; overflow-x: auto; scrollbar-width: thin; scrollbar-col
 .perf-dot::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--bg); }
 .perf-dot:hover::before, .perf-dot:focus-visible::before { inset: 3px; }
 .perf-ov-foot { display: flex; flex-wrap: wrap; gap: 6px 24px; padding-top: 16px; border-top: 1px solid var(--line); }
-.perf-ov-foot > span:last-child { margin-left: auto; }
+.perf-ov-foot > span:last-child { margin-left: auto; text-align: right; }
 .perf-key { display: inline-flex; align-items: center; gap: 8px; }
 .perf-key-bar { width: 20px; height: 10px; background: linear-gradient(90deg, var(--slower) 50%, var(--faster) 50%); }
 .perf-key-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--text); }

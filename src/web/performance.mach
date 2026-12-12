@@ -364,6 +364,11 @@ fun put_overview(b: *text.Buf, page: *Page) {
         put_settings_words(b, page);
         text.put_str(b, " (<a href=\"/performance/\">defaults</a>)");
     }
+    or {
+        text.put_str(b, ", each language at its fastest compiler and flags, ");
+        text.put_html(b, page.settings.level);
+        text.put_str(b, " instruction set");
+    }
     text.put_str(b, "</span></p></div>");
 }
 
@@ -732,7 +737,7 @@ fun put_tier_kernels(b: *text.Buf, page: *Page, pair: compare.Pair, tier: view.V
     val data:  *u8              = page.data;
     val head:  *snapshot.Header = head_of(page);
     val owner: *snapshot.Run    = snapshot.run(data, pair.run);
-    val mean:  snapshot.Mean    = compare.pair_mean(data, pair.subject, pair.other, tier,
+    val mean:  compare.Mean     = compare.pair_mean(data, pair.subject, pair.other, tier,
         opt[usize].none{});
     if (mean.total == 0) { ret; }
     text.put_str(b, "<div class=\"perf-tier\"><div class=\"perf-tier-head\"><h3>");
@@ -763,7 +768,7 @@ fun put_tier_kernels(b: *text.Buf, page: *Page, pair: compare.Pair, tier: view.V
                     text.put_str(b, "<p class=\"perf-group\"><span>");
                     text.put_html(b, s(data, grp.name));
                     text.put_str(b, "</span><span class=\"perf-group-figure\">");
-                    val gm: snapshot.Mean = compare.pair_mean(data, pair.subject, pair.other, tier,
+                    val gm: compare.Mean = compare.pair_mean(data, pair.subject, pair.other, tier,
                         opt[usize].some{g});
                     if (gm.n != 0) { put_speed(b, gm.value); }
                     text.put_str(b, "</span></p>");
