@@ -222,17 +222,6 @@ pub fun graphql(client: *Client, run: *hedge_task.Run, url: view.View, body: vie
     ret begin(client, run, request);
 }
 
-# the exchange, idle and holding no token, for a request this client does not
-# make, as the rebuild request railway is asked. `poll` settles it, and it
-# follows no redirect
-pub fun lend(client: *Client) *outbound.Exchange {
-    outbound.finish(?client.exchange);
-    clear_auth(client);
-    client.follows = false;
-    client.cause   = 0;
-    ret ?client.exchange;
-}
-
 fun redirected(code: u64) bool {
     ret code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
 }

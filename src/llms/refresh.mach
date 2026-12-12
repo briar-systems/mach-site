@@ -9,10 +9,6 @@
 # them. a run that fails publishes nothing and leaves the current snapshot in
 # place, and until one succeeds there is none.
 #
-# the run is also where a new release is noticed: when it is newer than the
-# one the image was built on, the run asks the platform for a rebuild first
-# (site.deploy), and goes on to the llms files however that request ended.
-#
 # runs are single-flight, as the catalog's are. every step is non-blocking, and
 # the run's state lives here, reset whenever a new run begins.
 
@@ -20,7 +16,6 @@ use hedge.service;
 use hedge_task:    hedge.task;
 use json_value:    json.value;
 use laurel_secret: laurel.secret;
-use site.deploy;
 use site.github;
 use site.llms.markdown;
 use site.semver;
@@ -70,7 +65,6 @@ val PHASE_LISTING:  u8 = 2;
 val PHASE_NEXT:     u8 = 3;
 val PHASE_FETCHING: u8 = 4;
 val PHASE_PUBLISH:  u8 = 5;
-val PHASE_DEPLOY:   u8 = 6;
 
 val MAGIC: u32 = 1280003411;
 
@@ -106,7 +100,6 @@ pub rec Refresher {
     short_len:   usize;
     full:        [FULL_BYTES]u8;
     full_len:    usize;
-    deployer:    *deploy.Deployer;
     facility:    *hedge_task.Tasks;
     handle:      hedge_task.Handle;
     registered:  bool;
@@ -144,8 +137,6 @@ pub rec Settings {
     # how often mach's latest release is read: one shows up within a period of
     # being published
     period_seconds: u64;
-    # asks for a rebuild when a release newer than the image's is published
-    deployer: *deploy.Deployer;
 }
 
 fun done() service.Step {
@@ -283,7 +274,6 @@ pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Sett
     refresher.raw_url_len = copy_setting(?refresher.raw_url[0], URL_BYTES, settings.raw_url);
     if (refresher.api_url_len == 0 || refresher.raw_url_len == 0)        { ret false; }
     if (settings.period_seconds == 0 || settings.period_seconds > 86400) { ret false; }
-    refresher.deployer = settings.deployer;
     if (absent(settings.templates, SHORT_NAME) && absent(settings.templates, FULL_NAME)) {
         var path: [URL_BYTES]u8;
         copy_setting(?path[0], URL_BYTES, settings.templates);
@@ -296,7 +286,6 @@ pub fun start(refresher: *Refresher, facility: *hedge_task.Tasks, settings: Sett
         ?refresher.short_len)
         || !load(settings.templates, FULL_NAME, ?refresher.full[0], FULL_BYTES,
         ?refresher.full_len)) { ret false; }
-    refresher.deployer   = settings.deployer;
     refresher.facility   = facility;
     refresher.phase      = PHASE_START;
     refresher.sequence   = 0;
@@ -409,32 +398,6 @@ fun take_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     val found: bool = latest(refresher);
     github.finish(?refresher.github);
     if (!found) { ret failed(refresher, "mach's latest release has no vX.Y.Z tag", 0); }
-    if (deploy.look(refresher.deployer, version_view(refresher),
-        github.published(?refresher.latest))) {
-        if (deploy.begin(refresher.deployer, run, github.lend(?refresher.github))) {
-            refresher.phase = PHASE_DEPLOY;
-            ret pending();
-        }
-        deploy.settle(refresher.deployer, version_view(refresher), false, 0);
-    }
-    ret after_release(refresher, run);
-}
-
-# takes railway's answer to the rebuild request, then goes on to the llms
-# files: a refused rebuild is logged and asked again on the next run
-fun take_deploy(refresher: *Refresher, run: *hedge_task.Run) service.Step {
-    val progress: i64 = github.poll(?refresher.github, run);
-    if (progress == github.PENDING) { ret pending(); }
-    var started: bool = false;
-    var cause:   u64  = github.cause(?refresher.github);
-    if (progress == github.ANSWERED) {
-        cause = 200;
-        var root: json_value.Value;
-        started = parse_body(refresher, ?root) && deploy.accepted(refresher.deployer, ?root);
-    }
-    github.finish(?refresher.github);
-    fixed.reset(?refresher.heap_state);
-    deploy.settle(refresher.deployer, version_view(refresher), started, cause);
     ret after_release(refresher, run);
 }
 
@@ -709,6 +672,5 @@ fun step(state: ptr, run: *hedge_task.Run) service.Step {
     if (refresher.phase == PHASE_LISTING)  { ret take_listing(refresher, run); }
     if (refresher.phase == PHASE_NEXT)     { ret next_file(refresher, run); }
     if (refresher.phase == PHASE_FETCHING) { ret take_file(refresher, run); }
-    if (refresher.phase == PHASE_DEPLOY)   { ret take_deploy(refresher, run); }
     ret finish_run(refresher, run);
 }

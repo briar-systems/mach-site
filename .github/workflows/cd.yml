@@ -1,0 +1,79 @@
+name: Deploy
+
+# mach's cd.yml dispatches this once a mach release has published, since the
+# image is built on mach's latest release. it asks railway to deploy the site
+# again from its source, waits for that deployment, and checks that /healthz
+# reports the release. a dispatch by hand does the same
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer pending dispatch replacing an older one loses nothing, since each
+# deploys the latest release
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: deploy
+        env:
+          # a project token for the production environment
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          API: https://backboard.railway.com/graphql/v2
+          SERVICE: site
+        run: |
+          set -euo pipefail
+          [ -n "$RAILWAY_TOKEN" ] || { echo "::error::RAILWAY_TOKEN is not set"; exit 1; }
+          # one graphql request: the body on stdin, the data on stdout, and any error fails the step
+          ask() {
+            local answer
+            answer=$(curl -sS --retry 3 "$API" -H "project-access-token: $RAILWAY_TOKEN" -H 'content-type: application/json' --data @-)
+            if ! jq -e '.data and (.errors | not)' > /dev/null <<< "$answer"; then
+              echo "::error::railway refused the request: $(jq -c '.errors // .' <<< "$answer" 2>/dev/null || echo "$answer")" >&2
+              return 1
+            fi
+            jq -c .data <<< "$answer"
+          }
+          token=$(jq -n '{query: "query { projectToken { projectId environmentId } }"}' | ask)
+          project=$(jq -r .projectToken.projectId <<< "$token")
+          environment=$(jq -r .projectToken.environmentId <<< "$token")
+          services=$(jq -n --arg p "$project" '{query: "query($p: String!) { project(id: $p) { services { edges { node { id name } } } } }", variables: {p: $p}}' | ask)
+          service=$(jq -r --arg n "$SERVICE" '.project.services.edges[].node | select(.name == $n) | .id' <<< "$services")
+          [ -n "$service" ] || { echo "::error::railway's project has no service named $SERVICE"; exit 1; }
+          # a new deployment of the service from its source, which rebuilds the image
+          started=$(jq -n --arg s "$service" --arg e "$environment" '{query: "mutation($s: String!, $e: String!) { serviceInstanceDeployV2(serviceId: $s, environmentId: $e) }", variables: {s: $s, e: $e}}' | ask)
+          deployment=$(jq -r .serviceInstanceDeployV2 <<< "$started")
+          echo "deployment $deployment started"
+          while :; do
+            sleep 20
+            status=$(jq -n --arg d "$deployment" '{query: "query($d: String!) { deployment(id: $d) { status } }", variables: {d: $d}}' | ask | jq -r .deployment.status)
+            echo "deployment $deployment: $status"
+            case "$status" in
+              SUCCESS) break ;;
+              FAILED|CRASHED|REMOVED|SKIPPED) echo "::error::deployment $deployment ended $status"; exit 1 ;;
+            esac
+          done
+      # the new deployment takes traffic within railway's overlap
+      - name: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh release view -R briar-systems/mach --json tagName -q .tagName)
+          for i in $(seq 1 30); do
+            health=$(curl -fsS https://machlang.org/healthz || true)
+            if grep -qx "mach_version ${latest#v}" <<< "$health"; then
+              echo "$health"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::machlang.org/healthz does not report mach $latest"
+          echo "$health"
+          exit 1
