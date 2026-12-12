@@ -90,8 +90,8 @@ pin = "2d12256785b77e3455850fe13f869735e0590f39"
 
 [dep.json]
 git = "https://github.com/briar-systems/mach-json"
-ref = "tag/v0.1.3"
-pin = "e5eb16f20c81782249bb0e8567a07d3d31a3b069"
+ref = "tag/v0.2.0"
+pin = "86c354ddd1399e4aa27b6525c61a42b05041105f"
 
 [dep.toml]
 git = "https://github.com/briar-systems/mach-toml"

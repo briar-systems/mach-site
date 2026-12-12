@@ -24,6 +24,7 @@ use std.types.option.opt;
 use std.types.result.res;
 use std.types.size.usize;
 use std.types.string.str;
+use std.types.string.str_len;
 use std.types.view;
 
 val MAGIC: u32 = 1111837000;
@@ -264,8 +265,8 @@ fun put_bytes(builder: *Builder, value: view.View) Ref {
 
 # the decoded text of a json string, or an empty ref for null or a missing field
 fun put_string(builder: *Builder, value: *json_value.Value) Ref {
-    if (value == nil || value.kind == json_value.NULL) { ret empty_ref(); }
-    if (value.kind != json_value.STRING) {
+    if (value == nil || json_value.value_kind(value) == json_value.NULL) { ret empty_ref(); }
+    if (json_value.value_kind(value) != json_value.STRING) {
         refuse(builder, "a record field is not a string");
         ret empty_ref();
     }
@@ -286,27 +287,26 @@ fun put_string(builder: *Builder, value: *json_value.Value) Ref {
 }
 
 fun field(value: *json_value.Value, name: str) *json_value.Value {
-    if (value == nil || value.kind != json_value.OBJECT) { ret nil; }
-    val found: opt[*json_value.Value] = json_value.value_find(value, name);
+    if (value == nil || json_value.value_kind(value) != json_value.OBJECT) { ret nil; }
+    val found: opt[*json_value.Value] = json_value.value_find(value, name, str_len(name));
     if (sel found.none) { ret nil; }
     ret found.some;
 }
 
 # a json string's raw bytes, escapes undecoded, for matching records to each other
 fun raw(value: *json_value.Value) view.View {
-    if (value == nil || value.kind != json_value.STRING) { ret view.view(nil, 0); }
-    ret view.view(value.str_val::*char, value.str_len);
+    if (value == nil || json_value.value_kind(value) != json_value.STRING) { ret view.view(nil, 0); }
+    ret string_view(value);
 }
 
 fun number(value: *json_value.Value, output: *f64) bool {
-    if (value == nil || value.kind != json_value.NUMBER) { ret false; }
-    if (value.is_float != 0)                             { @output = value.float_val; }
-    or                                                   { @output = value.num_val::f64; }
+    if (value == nil || json_value.value_kind(value) != json_value.NUMBER) { ret false; }
+    @output = json_value.value_float(value);
     ret true;
 }
 
 fun flag(value: *json_value.Value) bool {
-    ret value != nil && value.kind == json_value.BOOL && value.bool_val != 0;
+    ret value != nil && json_value.value_kind(value) == json_value.BOOL && json_value.value_bool(value);
 }
 
 fun count(value: *json_value.Value) u32 {
@@ -317,14 +317,14 @@ fun count(value: *json_value.Value) u32 {
 
 # the components object as text, as "std 10.9.0"
 fun put_components(builder: *Builder, value: *json_value.Value) Ref {
-    if (value == nil || value.kind != json_value.OBJECT || value.count == 0) { ret empty_ref(); }
+    if (value == nil || json_value.value_kind(value) != json_value.OBJECT || json_value.value_count(value) == 0) { ret empty_ref(); }
     val start: usize = builder.at;
     var i:     usize = 0;
-    for (i < value.count && builder.ok) {
+    for (i < json_value.value_count(value) && builder.ok) {
         if (i != 0) { put_bytes(builder, view.view(", "::*char, 2)); }
-        put_bytes(builder, view.view(value.keys[i]::*char, value.keys_len[i]));
+        put_bytes(builder, key_view(value, i));
         put_bytes(builder, view.view(" "::*char, 1));
-        put_string(builder, ?value.children[i]);
+        put_string(builder, child(value, i));
         i = i + 1;
     }
     ret Ref{off: start::u32, len: (builder.at - start)::u32};
@@ -475,7 +475,7 @@ fun take(builder: *Builder, head: *Header, owner: usize, record: *json_value.Val
     if (flag(field(record, "absent"))) {
         @cell_ref(builder.base, col, kern) = ABSENT;
         val why: *json_value.Value = field(record, "reason");
-        if (column(builder.base, col).sat_out.len != 0 || why == nil || why.kind == json_value.NULL) { ret; }
+        if (column(builder.base, col).sat_out.len != 0 || why == nil || json_value.value_kind(why) == json_value.NULL) { ret; }
         if (head.absences::usize == MAX_ABSENCES) {
             refuse(builder, "results.json holds too many absences");
             ret;
@@ -520,7 +520,7 @@ pub fun build(doc: view.View, release: view.View, published: view.View, page: vi
     var schema:  f64               = 0.0;
     val records: *json_value.Value = field(?root, "records");
     if (!number(field(?root, "schema"), ?schema) || schema != SCHEMA::f64 || records == nil
-        || records.kind != json_value.ARRAY) {
+        || json_value.value_kind(records) != json_value.ARRAY) {
         @reason = "results.json is not schema 1";
         ret 0;
     }
@@ -533,23 +533,23 @@ pub fun build(doc: view.View, release: view.View, published: view.View, page: vi
     head.kernels   = 0;
     head.groups    = 0;
     head.absences  = 0;
-    head.records   = records.count::u32;
+    head.records   = json_value.value_count(records)::u32;
     head.release   = put_bytes(?builder, release);
     head.published = put_bytes(?builder, published);
     head.page      = put_bytes(?builder, page);
     # the runs first, in the order they first appear, then each run's records,
     # so the records may come in any order
     var i: usize = 0;
-    for (i < records.count && builder.ok) {
-        run_of(?builder, head, ?records.children[i]);
+    for (i < json_value.value_count(records) && builder.ok) {
+        run_of(?builder, head, child(records, i));
         i = i + 1;
     }
     var owner: usize = 0;
     for (owner < head.runs::usize && builder.ok) {
         val name: view.View = string(output, run(output, owner).name);
         i = 0;
-        for (i < records.count && builder.ok) {
-            val record: *json_value.Value = ?records.children[i];
+        for (i < json_value.value_count(records) && builder.ok) {
+            val record: *json_value.Value = child(records, i);
             i = i + 1;
             if (same(raw(field(record, "run")), name)) { take(?builder, head, owner, record); }
         }
@@ -566,4 +566,25 @@ pub fun build(doc: view.View, release: view.View, published: view.View, page: vi
         ret 0;
     }
     ret builder.at;
+}
+
+# the element or member value at i, which the caller keeps below the count
+fun child(value: *json_value.Value, i: usize) *json_value.Value {
+    val got: opt[*json_value.Value] = json_value.value_get(value, i);
+    if (sel got.none) { ret nil; }
+    ret got.some;
+}
+
+# a string value's raw bytes
+fun string_view(value: *json_value.Value) view.View {
+    var n: usize = 0;
+    val p: *u8   = json_value.value_string(value, ?n);
+    ret view.view(p::*char, n);
+}
+
+# an object member's key bytes
+fun key_view(value: *json_value.Value, i: usize) view.View {
+    val key: opt[str] = json_value.value_key(value, i);
+    if (sel key.none) { ret view.view(nil, 0); }
+    ret view.view(key.some::*char, json_value.value_key_len(value, i));
 }
