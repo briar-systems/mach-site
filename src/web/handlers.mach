@@ -413,7 +413,7 @@ fun put_bench_health(b: *text.Buf, refresher: *bench_refresh.Refresher) {
     bench_refresh.release(refresher, ?lease);
 }
 
-# one line naming a release the image was built on, or none
+# one line naming a release the playground runs, or none
 fun put_release(b: *text.Buf, name: str, release: *image.Release) {
     text.put_str(b, name);
     val built: view.View = image.release(release);
@@ -423,7 +423,7 @@ fun put_release(b: *text.Buf, name: str, release: *image.Release) {
 }
 
 # GET /healthz: the process is serving, how old the catalog is, which release
-# the llms files are for, and the mach and std releases the image was built on
+# the llms files are for, and the mach and std releases the playground runs
 pub fun health(ctx: ptr, request_context: *context.Context, slot: *ptr) handler.Result {
     @slot = nil;
     val state: *State = ctx::*State;

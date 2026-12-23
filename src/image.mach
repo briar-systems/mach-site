@@ -1,4 +1,4 @@
-# the mach and std releases the image was built on, which /healthz reports
+# the mach and std releases the playground runs, which /healthz reports
 #
 # the image's build writes each release's version, as 8.2.1, to a file beside
 # the server. on a checkout there is none, and the release reported is empty.

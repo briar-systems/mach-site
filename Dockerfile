@@ -1,51 +1,54 @@
 # the machlang.org server image
 #
-# the site runs on mach's latest release, and nothing here names it: the
-# release's SHA256SUMS gives its version and checks its archives, so a build
-# after a release takes the new one. the build is the gate on it. a compiler
-# that fails the server's tests or the playground's fails the build, and the
-# deployment that is serving stays.
+# the server builds from what mach.toml pins, as a checkout does, and moves to
+# a newer library by a change to it. the playground, the docs and the llms
+# files follow the latest releases of mach and mach-std by themselves, and
+# nothing here names those: each release's SHA256SUMS does, so a build after a
+# release takes the new one.
 #
-# build: installs the latest mach release and fetches the same release built
-# for wasi, realizes the dependencies mach.toml pins with std moved to its
-# latest release, builds the server in release and runs its tests. generate: fetches mach's guide for every release
-# that has one and builds the docs pages from them, builds the news pages, the
-# home page's latest items and the sitemap, builds the site's half of
-# llms.txt and llms-full.txt from the newest, which the server completes with
-# mach's latest release, packs the libraries the playground's compiler builds
-# against and runs the playground's tests on that compiler. static: public/
-# with what was generated and the playground's compiler, precompressed. the
-# final image holds the server, its configuration, public/, the llms
-# templates, the mach and std releases it was built on and the CA bundle, and
-# nothing else.
+# playground: fetches mach's latest release built for wasi, and the source of
+# mach-std's. build: installs mach, realizes the dependencies mach.toml pins,
+# builds the server in release and runs its tests. generate: fetches mach's
+# guide for every release that has one and builds the docs pages from them,
+# builds the news pages, the home page's latest items and the sitemap, builds
+# the site's half of llms.txt and llms-full.txt from the newest, which the
+# server completes with mach's latest release, packs the libraries the
+# playground's compiler builds against and runs the playground's tests on that
+# compiler. static: public/ with what was generated and the playground's
+# compiler, precompressed. the final image holds the server, its configuration,
+# public/, the llms templates, the mach and std releases the playground runs
+# and the CA bundle, and nothing else.
+#
+# the server's tests and the playground's are the gate: either failing fails
+# the build, and the deployment that is serving stays.
 
-FROM debian:bookworm-slim AS build
+FROM debian:bookworm-slim AS base
 RUN apt-get update \
     && apt-get install -y --no-install-recommends brotli ca-certificates curl git \
     && rm -rf /var/lib/apt/lists/*
-# fetched as a build input, so this layer is never reused across a release
+
+FROM base AS playground
+# fetched as build inputs, so these layers are never reused across a release
 ADD https://github.com/briar-systems/mach/releases/latest/download/SHA256SUMS /opt/SHA256SUMS
-COPY .github/scripts/fetch-compiler.sh /opt/fetch-compiler.sh
-RUN set -eu; \
-    sh /opt/fetch-compiler.sh /opt/SHA256SUMS x86_64-linux /opt/mach; \
-    sh /opt/fetch-compiler.sh /opt/SHA256SUMS wasm32-wasi /opt/wasm; \
-    cmp /opt/mach/version /opt/wasm/version; \
-    install -m 0755 /opt/mach/mach /usr/local/bin/mach; \
-    mach info
+ADD https://github.com/briar-systems/mach-std/releases/latest/download/SHA256SUMS /opt/std-SHA256SUMS
+COPY .github/scripts/fetch-compiler.sh .github/scripts/fetch-std.sh /opt/
+RUN sh /opt/fetch-compiler.sh /opt/SHA256SUMS wasm32-wasi /opt/wasm \
+    && sh /opt/fetch-std.sh /opt/std-SHA256SUMS /opt/std
+
+FROM base AS build
 WORKDIR /src
 COPY mach.toml ./
-# std is the newest mach-std release, named by its SHA256SUMS the way mach's
-# is, in place of the committed pin, which only a checkout builds against. a
-# release the site does not build on fails this build, and the deployment that
-# is serving stays
-ADD https://github.com/briar-systems/mach-std/releases/latest/download/SHA256SUMS /opt/std-SHA256SUMS
+COPY --from=playground /opt/wasm/version /opt/latest
+# the newest mach that mach.toml's range takes: the latest release, or the
+# installer's search of the older ones once the latest is a major past the range
 RUN set -eu; \
-    std=$(sed -n 's/^[0-9a-f]*  std-\([0-9]*\.[0-9]*\.[0-9]*\)-.*/\1/p' /opt/std-SHA256SUMS | sort -u); \
-    [ "$(printf '%s\n' "$std" | wc -l)" = 1 ] && [ -n "$std" ] || { echo "mach-std's latest SHA256SUMS names no one release" >&2; exit 1; }; \
-    mach project set . "dep.std.ref=tag/v$std"; \
-    mach dep pull . && mach dep update . std && mach dep verify .; \
-    mach project get dep/std project.version > /opt/std-version; \
-    test "$(cat /opt/std-version)" = "$std"
+    range=$(sed -n 's/^mach *= *"\(.*\)"$/\1/p' mach.toml); \
+    version=$(cat /opt/latest); \
+    [ "^${version%%.*}" = "$range" ] || version=$range; \
+    curl -fsSL --retry 3 -o /opt/install.sh https://raw.githubusercontent.com/briar-systems/mach/main/dist/install.sh; \
+    MACH_VERSION="$version" MACH_INSTALL_DIR=/usr/local/bin sh /opt/install.sh; \
+    mach info
+RUN mach dep pull . && mach dep verify .
 COPY src src
 RUN mach build . --profile release && mach test . --timeout 5m
 COPY hedge.toml ./
@@ -63,7 +66,7 @@ COPY public public
 COPY news news
 # the pages the server renders, which the sitemap lists by their canonical addresses
 COPY src/web/*.html src/web/
-COPY --from=build /src/dep/std dep/std
+COPY --from=playground /opt/std dep/std
 COPY --from=build /src/dep/shader dep/shader
 RUN node .github/scripts/fetch-guide.js /guide --refs /refs ${GUIDE} \
     && node .github/scripts/build-docs.js /guide public/docs \
@@ -71,7 +74,7 @@ RUN node .github/scripts/fetch-guide.js /guide --refs /refs ${GUIDE} \
     && node .github/scripts/build-sitemap.js public src/web \
     && node .github/scripts/build-llms.js /out /guide
 # the playground as the image serves it, and its tests on that compiler
-COPY --from=build /opt/wasm/mach.wasm public/playground/mach.wasm
+COPY --from=playground /opt/wasm/mach.wasm public/playground/mach.wasm
 COPY test/playground.test.js test/playground.test.js
 RUN node .github/scripts/build-playground-libs.js public/playground/libs.json \
     && node --test test/playground.test.js
@@ -93,9 +96,9 @@ COPY --from=build /src/out/linux-x86_64/release/bin/site ./site
 COPY --from=build /src/hedge.toml ./hedge.toml
 COPY --from=static /src/public ./public
 COPY --from=generate /out/ ./out/llms/
-# the mach and std releases the image was built on, which /healthz reports
-COPY --from=build /opt/mach/version ./mach-version
-COPY --from=build /opt/std-version ./std-version
+# the mach and std releases the playground runs, which /healthz reports
+COPY --from=playground /opt/wasm/version ./mach-version
+COPY --from=playground /opt/std/version ./std-version
 USER 65534:65534
 ENV LISTEN=0.0.0.0:8080
 EXPOSE 8080
