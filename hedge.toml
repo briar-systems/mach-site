@@ -109,7 +109,7 @@ raw_url = "https://raw.githubusercontent.com/briar-systems/mach"
 # published
 [application.site.settings.performance]
 release_url = "https://api.github.com/repos/briar-systems/mach-bench/releases/latest"
-period_seconds = 900
+period_seconds = 60
 
 # the files the image's build writes, naming the mach and std releases its
 # playground runs, which /healthz reports. on a checkout there are none, and it
