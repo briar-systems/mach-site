@@ -273,11 +273,13 @@ pub fun body(client: *Client) view.View {
 
 # the answer parsed as json into `heap`, which the caller resets
 pub fun parse_body(client: *Client, heap: *A.Allocator, output: *json_value.Value) bool {
-    val answer: view.View                              = body(client);
-    val parsed: res[json_value.Value, error.JsonError] = parse.parse(answer.data::*u8,
+    val answer: view.View                                 = body(client);
+    val parsed: res[json_value.Document, error.JsonError] = parse.parse(answer.data::*u8,
         answer.len, heap);
     if (sel parsed.err) { ret false; }
-    @output = parsed.ok;
+    # the tree lives in the heap, whose reset releases it whole
+    var tree: json_value.Document = parsed.ok;
+    @output = @json_value.document_root(?tree);
     ret true;
 }
 

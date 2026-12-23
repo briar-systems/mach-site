@@ -6,6 +6,7 @@
 use site.semver;
 use std.filesystem;
 use io_error: std.io.error;
+use std.io.stream;
 use std.types.bool.bool;
 use std.types.bool.false;
 use std.types.bool.true;
@@ -45,14 +46,14 @@ pub fun load(image: *Release, path: view.View) bool {
         i       = i + 1;
     }
     name[path.len] = 0;
-    val opened: res[filesystem.File, io_error.Error] = filesystem.open((?name[0])::str);
+    val opened: res[stream.File, io_error.Error] = filesystem.open((?name[0])::str);
     if (sel opened.err) { ret opened.err.kind == io_error.NOT_FOUND; }
-    var file:  filesystem.File = opened.ok;
+    var file:  stream.File = opened.ok;
     var data:  [VERSION_BYTES]u8;
-    var total: usize           = 0;
-    var whole: bool            = false;
+    var total: usize       = 0;
+    var whole: bool        = false;
     for (total < VERSION_BYTES) {
-        val got: res[usize, io_error.Error] = filesystem.read(file, ?data[total],
+        val got: res[usize, io_error.Error] = stream.read(file, ?data[total],
             VERSION_BYTES - total);
         if (sel got.err) { brk; }
         if (got.ok == 0) {
@@ -61,7 +62,7 @@ pub fun load(image: *Release, path: view.View) bool {
         }
         total = total + got.ok;
     }
-    filesystem.close(?file);
+    stream.close(?file);
     if (!whole) { ret false; }
     val version: view.View = trimmed(?data[0], total);
     var parts:   [3]u64;

@@ -24,6 +24,7 @@ use A: std.allocator;
 use std.allocator.fixed;
 use std.filesystem;
 use io_error: std.io.error;
+use std.io.stream;
 use std.print;
 use std.types.bool.bool;
 use std.types.bool.false;
@@ -206,17 +207,17 @@ fun load(directory: view.View, name: str, output: *u8, capacity: usize, length: 
     bool {
     var path: [URL_BYTES]u8;
     if (!template_path(directory, name, ?path[0])) { ret false; }
-    val opened: res[filesystem.File, io_error.Error] = filesystem.open((?path[0])::str);
+    val opened: res[stream.File, io_error.Error] = filesystem.open((?path[0])::str);
     if (sel opened.err) {
         print.eprint("site: no llms template at ");
         print.eprintln((?path[0])::str);
         ret false;
     }
-    var file:  filesystem.File = opened.ok;
-    var total: usize           = 0;
-    var whole: bool            = false;
+    var file:  stream.File = opened.ok;
+    var total: usize       = 0;
+    var whole: bool        = false;
     for (total < capacity) {
-        val got: res[usize, io_error.Error] = filesystem.read(file, ?output[total],
+        val got: res[usize, io_error.Error] = stream.read(file, ?output[total],
             capacity - total);
         if (sel got.err) { brk; }
         if (got.ok == 0) {
@@ -225,7 +226,7 @@ fun load(directory: view.View, name: str, output: *u8, capacity: usize, length: 
         }
         total = total + got.ok;
     }
-    filesystem.close(?file);
+    stream.close(?file);
     if (!whole) {
         print.eprint("site: the llms template is unreadable or too large: ");
         print.eprintln((?path[0])::str);
@@ -250,10 +251,10 @@ fun template_path(directory: view.View, name: str, path: *u8) bool {
 fun absent(directory: view.View, name: str) bool {
     var path: [URL_BYTES]u8;
     if (!template_path(directory, name, ?path[0])) { ret false; }
-    val opened: res[filesystem.File, io_error.Error] = filesystem.open((?path[0])::str);
+    val opened: res[stream.File, io_error.Error] = filesystem.open((?path[0])::str);
     if (sel opened.err) { ret opened.err.kind == io_error.NOT_FOUND; }
-    var file: filesystem.File = opened.ok;
-    filesystem.close(?file);
+    var file: stream.File = opened.ok;
+    stream.close(?file);
     ret false;
 }
 
