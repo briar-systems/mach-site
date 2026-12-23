@@ -514,12 +514,13 @@ pub fun build(doc: view.View, release: view.View, published: view.View, page: vi
         @reason = "the snapshot slot is too small";
         ret 0;
     }
-    val parsed: res[json_value.Value, error.JsonError] = parse.parse(doc.data::*u8, doc.len, arena);
+    val parsed: res[json_value.Document, error.JsonError] = parse.parse(doc.data::*u8, doc.len, arena);
     if (sel parsed.err) { ret 0; }
-    var root:    json_value.Value  = parsed.ok;
-    var schema:  f64               = 0.0;
-    val records: *json_value.Value = field(?root, "records");
-    if (!number(field(?root, "schema"), ?schema) || schema != SCHEMA::f64 || records == nil
+    var tree:    json_value.Document = parsed.ok;
+    val root:    *json_value.Value   = json_value.document_root(?tree);
+    var schema:  f64                 = 0.0;
+    val records: *json_value.Value   = field(root, "records");
+    if (!number(field(root, "schema"), ?schema) || schema != SCHEMA::f64 || records == nil
         || json_value.value_kind(records) != json_value.ARRAY) {
         @reason = "results.json is not schema 1";
         ret 0;

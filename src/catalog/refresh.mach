@@ -25,6 +25,7 @@ use A: std.allocator;
 use std.allocator.fixed;
 use std.filesystem;
 use io_error: std.io.error;
+use std.io.stream;
 use std.print;
 use std.types.bool.bool;
 use std.types.bool.false;
@@ -251,18 +252,18 @@ fun publish(refresher: *Refresher, run: *hedge_task.Run) bool {
 # the volume's copy of the document, published before the first run asks github
 fun load(refresher: *Refresher, run: *hedge_task.Run) {
     if (!refresher.persist) { ret; }
-    val path:   str                                  = (?refresher.path[0])::str;
-    val opened: res[filesystem.File, io_error.Error] = filesystem.open(path);
+    val path:   str                              = (?refresher.path[0])::str;
+    val opened: res[stream.File, io_error.Error] = filesystem.open(path);
     if (sel opened.err) {
         print.print("site: no catalog on the volume at ");
         print.println(path);
         ret;
     }
-    var file:   filesystem.File = opened.ok;
-    var length: usize           = 0;
-    var whole:  bool            = false;
+    var file:   stream.File = opened.ok;
+    var length: usize       = 0;
+    var whole:  bool        = false;
     for (length < DOC_BYTES) {
-        val got: res[usize, io_error.Error] = filesystem.read(file, ?refresher.doc[length],
+        val got: res[usize, io_error.Error] = stream.read(file, ?refresher.doc[length],
             DOC_BYTES - length);
         if (sel got.err) { brk; }
         if (got.ok == 0) {
@@ -271,7 +272,7 @@ fun load(refresher: *Refresher, run: *hedge_task.Run) {
         }
         length = length + got.ok;
     }
-    filesystem.close(?file);
+    stream.close(?file);
     refresher.doc_len = length;
     if (!whole || !publish(refresher, run)) {
         print.print("site: the catalog on the volume is unreadable: ");
@@ -614,10 +615,12 @@ fun take_entries(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     }
     github.finish(?refresher.github);
     fixed.reset(?refresher.listing_state);
-    val parsed: res[json_value.Value, error.JsonError] = parse.parse(?refresher.listing[0], body.len,
+    val parsed: res[json_value.Document, error.JsonError] = parse.parse(?refresher.listing[0], body.len,
         ?refresher.listing_heap);
     if (sel parsed.err) { ret failed(refresher, "entries.json is not json", 0); }
-    refresher.listed = parsed.ok;
+    # the tree lives in the heap, whose reset releases it whole
+    var tree: json_value.Document = parsed.ok;
+    refresher.listed = @json_value.document_root(?tree);
     if (!gather(refresher)) {
         ret failed(refresher, "entries.json is not a mach-ecosystem listing", 0);
     }

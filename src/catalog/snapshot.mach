@@ -213,12 +213,13 @@ fun category_index(data: *u8, count: usize, id: Ref) u32 {
 # ret:      the block's length, or 0 when the document is not a catalog or
 #           the block does not fit
 pub fun build(doc: view.View, output: *u8, capacity: usize, arena: *A.Allocator) usize {
-    val parsed: res[json_value.Value, error.JsonError] = parse.parse(doc.data::*u8, doc.len, arena);
+    val parsed: res[json_value.Document, error.JsonError] = parse.parse(doc.data::*u8, doc.len, arena);
     if (sel parsed.err) { ret 0; }
-    var root:       json_value.Value  = parsed.ok;
-    val categories: *json_value.Value = field(?root, "categories");
-    val entries:    *json_value.Value = field(?root, "entries");
-    val generated:  *json_value.Value = field(?root, "generated");
+    var tree:       json_value.Document = parsed.ok;
+    val root:       *json_value.Value   = json_value.document_root(?tree);
+    val categories: *json_value.Value   = field(root, "categories");
+    val entries:    *json_value.Value   = field(root, "entries");
+    val generated:  *json_value.Value   = field(root, "generated");
     if (categories == nil || json_value.value_kind(categories) != json_value.ARRAY || entries == nil
         || json_value.value_kind(entries) != json_value.ARRAY || generated == nil || json_value.value_kind(generated) != json_value.STRING) {
         ret 0;

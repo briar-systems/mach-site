@@ -35,74 +35,74 @@ need    = []
 # hedge and laurel.
 [dep.std]
 git = "https://github.com/briar-systems/mach-std"
-ref = "tag/v10.10.0"
-pin = "fc0fc33dc0c34ae3544930dddfaeef0fab301d5c"
+ref = "tag/v11.0.0"
+pin = "e0f0c11ebc45d0d873631be79ccfefc2a09d21bf"
 
 [dep.http]
 git = "https://github.com/briar-systems/mach-http"
-ref = "tag/v0.26.2"
-pin = "cec723bee5a91c3848c8d3b32eb8161a834ca376"
+ref = "tag/v0.27.0"
+pin = "799930006e289c883de6fa9f5b79454b01e1dca1"
 
 [dep.hedge]
 git = "https://github.com/briar-systems/hedge"
-ref = "tag/v0.21.0"
-pin = "1e6af11c8dd346fd4e5654c7ca4355ae697ea134"
+ref = "tag/v0.23.0"
+pin = "af285c6fdb1bb957cbe7e7a41bb1fec3ffbaf5c4"
 
 [dep.laurel]
 git = "https://github.com/briar-systems/laurel"
-ref = "tag/v0.24.2"
-pin = "e96455a11854421ff114c8704fa4233df03ce33b"
+ref = "tag/v0.25.1"
+pin = "939af30b10b01385b4de2c2b478ac9c8c15e82b7"
 
 [dep.graft]
 git = "https://github.com/briar-systems/graft"
-ref = "tag/v0.6.0"
-pin = "ad7d8967df527369db8e47f1fa58050e184cef95"
+ref = "tag/v0.7.0"
+pin = "6f9e9f16f52ac1b287fcb52f48962fe9759afa27"
 
 [dep.crypto]
 git = "https://github.com/briar-systems/mach-crypto"
-ref = "tag/v0.30.3"
-pin = "a3da4113ff069871980f95919679f1d7b2fa6c7c"
+ref = "tag/v0.31.0"
+pin = "7dbb0693d7af86083b498649c33697486bc247f9"
 
 [dep.tls]
 git = "https://github.com/briar-systems/mach-tls"
-ref = "tag/v0.19.2"
-pin = "d8f9c1c0e8fc140564a1f2226a3986b9dc6a94c0"
+ref = "tag/v0.20.0"
+pin = "5aa1616b52ba98aa34afaac08b7678e6abfa44d6"
 
 [dep.quic]
 git = "https://github.com/briar-systems/mach-quic"
-ref = "tag/v0.29.0"
-pin = "c96c8400a639f8dd45bdb878e7b64213f72a05a5"
+ref = "tag/v0.30.0"
+pin = "5bc4516d63546ceccfdbc71df58181c9cdd248ea"
 
 [dep.acme]
 git = "https://github.com/briar-systems/mach-acme"
-ref = "tag/v0.15.1"
-pin = "38780b264d9dc1156838e3a30fd6a4d609882d0a"
+ref = "tag/v0.17.0"
+pin = "bc3cb9c551ae9c44c4acda4415b5fad014efdd43"
 
 [dep.pki]
 git = "https://github.com/briar-systems/mach-pki"
-ref = "tag/v0.5.2"
-pin = "00aa1ce6594b9d8c4cc835d1e956403d955f4c19"
+ref = "tag/v0.6.0"
+pin = "6117a5b39808402d57b71076533798c2bae0281d"
 
 [dep.encoding]
 git = "https://github.com/briar-systems/mach-encoding"
-ref = "tag/v0.1.2"
-pin = "2d12256785b77e3455850fe13f869735e0590f39"
+ref = "tag/v0.2.0"
+pin = "db176959068e4957d39ab71e1c5a6d84bc6b63bd"
 
 [dep.json]
 git = "https://github.com/briar-systems/mach-json"
-ref = "tag/v0.2.0"
-pin = "86c354ddd1399e4aa27b6525c61a42b05041105f"
+ref = "tag/v0.5.0"
+pin = "06c6205c680a0edf0b1515aef97b3260d2f4ac62"
 
 [dep.toml]
 git = "https://github.com/briar-systems/mach-toml"
-ref = "tag/v0.1.2"
-pin = "72add30933391e6b4392577661c3c698781e8e21"
+ref = "tag/v0.2.0"
+pin = "d87fa232990220ab5e2e53bee523dcf8f2b30d1c"
 
 # the performance page's geomeans and log axis
 [dep.math]
 git = "https://github.com/briar-systems/mach-math"
-ref = "tag/v0.1.2"
-pin = "61815730c31752e7ffc3b08d1c407334ab3c8d4c"
+ref = "tag/v0.3.0"
+pin = "1ca9d92f9d66c5a336a110110b0887d437ea929f"
 
 # the server imports none of this one: the playground bundles its sources
 # beside std's, so a shader written there can use it
