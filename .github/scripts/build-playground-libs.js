@@ -11,6 +11,7 @@ const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 // the libraries a playground project can import, each at the pin mach.toml names
+// unless name=dir gives another copy, as the image does with std's latest release
 const LIBS = ["std", "shader"];
 
 function collect(dir, prefix, out) {

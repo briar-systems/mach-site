@@ -1,7 +1,7 @@
 name: Deploy
 
 # mach's and mach-std's cd.yml dispatch this once a release has published,
-# since the image is built on the latest release of each. it asks railway to
+# since the playground runs the latest release of each. it asks railway to
 # deploy the site again from its source, waits for that deployment, and checks
 # that /healthz reports both releases. a dispatch by hand does the same
 on:

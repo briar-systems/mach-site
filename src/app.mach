@@ -175,7 +175,7 @@ fun number(value: view.View, output: *u64) bool {
     ret true;
 }
 
-# reads the mach and std releases the image was built on, absent on a
+# reads the mach and std releases the playground runs, absent on a
 # checkout, then registers the llms refresh, reading its templates, before any
 # worker serves
 fun llms_start(ctx: ptr) res[lifecycle.CallbackStatus, view.View] {
@@ -186,13 +186,13 @@ fun llms_start(ctx: ptr) res[lifecycle.CallbackStatus, view.View] {
         ret failed("image.mach_version must be set");
     }
     if (!image.load(?site.mach, path)) {
-        ret failed("the mach release the image was built on could not be read");
+        ret failed("the mach release the playground runs could not be read");
     }
     if (!setting(site, "image.std_version", ?stamp[0], ?path) || path.len == 0) {
         ret failed("image.std_version must be set");
     }
     if (!image.load(?site.std, path)) {
-        ret failed("the std release the image was built on could not be read");
+        ret failed("the std release the playground runs could not be read");
     }
     var settings: llms_refresh.Settings;
     if (!setting(site, "llms.templates", ?site.templates[0], ?settings.templates)

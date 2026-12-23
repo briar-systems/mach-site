@@ -19,7 +19,7 @@ const PORT = process.env.STUB_PORT;
 const TOKEN = process.env.STUB_TOKEN;
 const SECRET = process.env.WEBHOOK_SECRET;
 const FIXTURE = path.join(__dirname, "stub", "entries.json");
-// the mach and std releases the image was built on, as its mach-version and std-version files say
+// the mach and std releases the playground runs, as its mach-version and std-version files say
 const BUILT = process.env.MACH_BUILT;
 const STD = process.env.STD_BUILT;
 

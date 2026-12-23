@@ -52,14 +52,15 @@ jobs:
       - name: Run the highlighter tests
         run: node --test test/highlight.test.js
 
-  # the examples are built by the compiler the image ships: mach's latest
-  # release, built for wasi
+  # the examples are built by the compiler and std the image ships: mach's
+  # latest release, built for wasi, and mach-std's
   playground:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
 
-      # the same release built for this host realizes the libraries mach.toml pins
+      # the same release built for this host realizes the shader library at the
+      # commit mach.toml pins
       - name: Fetch the playground's compiler and its libraries
         run: |
           set -eu
@@ -69,9 +70,11 @@ jobs:
           sh .github/scripts/fetch-compiler.sh out/SHA256SUMS x86_64-linux out/mach
           cp out/wasm/mach.wasm public/playground/mach.wasm
           out/mach/mach dep pull .
+          curl -fsSL --retry 3 -o out/std-SHA256SUMS https://github.com/briar-systems/mach-std/releases/latest/download/SHA256SUMS
+          sh .github/scripts/fetch-std.sh out/std-SHA256SUMS out/std
 
       - name: Pack the libraries the playground's compiler builds against
-        run: node .github/scripts/build-playground-libs.js
+        run: node .github/scripts/build-playground-libs.js std=out/std
 
       - name: Run the playground tests
         run: node --test test/playground.test.js
@@ -164,7 +167,7 @@ jobs:
           # the same, with every release read every second, so one published
           # during a test is noticed within it
           sed -e 's|^period_seconds = .*|period_seconds = 1|' out/stub.toml > out/fast.toml
-          # the mach and std releases the image itself was built on
+          # the mach and std releases the image's playground runs
           image=$(docker create site)
           docker cp "$image:/srv/site/mach-version" out/image-mach-version
           docker cp "$image:/srv/site/std-version" out/image-std-version
