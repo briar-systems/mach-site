@@ -39,8 +39,9 @@ function pick(advertisement) {
   return Array.from(newest.values()).sort((a, b) => older(b, a)).map((v) => v.join("."));
 }
 
-// how often a request is made before its failure stands
-const TRIES = 4;
+// how often a request is made before its failure stands. the waits between them
+// add up to half a minute, as an image is not built without every page
+const TRIES = 8;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // a file's text. a request the network dropped, or one the server asks to be
