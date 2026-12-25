@@ -35,18 +35,18 @@ need    = []
 # hedge and laurel.
 [dep.std]
 git = "https://github.com/briar-systems/mach-std"
-ref = "tag/v11.9.0"
-pin = "0d4cc6fae2d46a1d3ff0620ccd302217de3d1bd7"
+ref = "tag/v11.11.0"
+pin = "f1a4432b66bdd812737f5223047fd68b4995ae7f"
 
 [dep.http]
 git = "https://github.com/briar-systems/mach-http"
-ref = "tag/v0.30.4"
-pin = "d613cf6b8ab3bf8501f97b2ea32a7e8a7b40a213"
+ref = "tag/v0.32.0"
+pin = "a35cd308c2aab8a3457e1e0d4b366792dbffbd95"
 
 [dep.hedge]
 git = "https://github.com/briar-systems/hedge"
-ref = "tag/v0.30.1"
-pin = "310d7e724cd0da0fc8ceb0487a508f877f671ede"
+ref = "tag/v0.31.0"
+pin = "a5b5a7abbc2f6fd7ae15904a6e463aa085a0e711"
 
 [dep.laurel]
 git = "https://github.com/briar-systems/laurel"
@@ -75,8 +75,8 @@ pin = "a2eec485efb316f1b9757459f9f6e15f7916fa40"
 
 [dep.acme]
 git = "https://github.com/briar-systems/mach-acme"
-ref = "tag/v0.20.0"
-pin = "c12eea59898ae6f4198e3e7233d7f213e8d70d06"
+ref = "tag/v0.21.0"
+pin = "7e54e622cae7f9be295bfd0e334e6b0e14cfe864"
 
 [dep.pki]
 git = "https://github.com/briar-systems/mach-pki"
