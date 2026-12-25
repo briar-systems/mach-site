@@ -35,8 +35,8 @@ need    = []
 # hedge and laurel.
 [dep.std]
 git = "https://github.com/briar-systems/mach-std"
-ref = "tag/v11.12.0"
-pin = "98d12b78fa8695a7db2bf679413830d9f6d4ec7c"
+ref = "tag/v11.12.1"
+pin = "9460d648b587c625236db97a41ff74ce01958100"
 
 [dep.http]
 git = "https://github.com/briar-systems/mach-http"
@@ -45,13 +45,13 @@ pin = "6ac49fd45cacb4aa3dc9d767beb7c4d9d389ee14"
 
 [dep.fetch]
 git = "https://github.com/briar-systems/mach-fetch"
-ref = "tag/v0.6.1"
-pin = "a5890e50cd8004a654dfd0c3f248416159821d82"
+ref = "tag/v0.6.2"
+pin = "f8bd874b85743f46ae956719c8a6efc569fe8324"
 
 [dep.hedge]
 git = "https://github.com/briar-systems/hedge"
-ref = "tag/v0.34.0"
-pin = "c3e1374c02446dccc3b53e62660d2299af6cfaf0"
+ref = "tag/v0.34.2"
+pin = "ea74116378b8ad7b2554ec1c7d10cf3ad7d72a53"
 
 [dep.laurel]
 git = "https://github.com/briar-systems/laurel"
