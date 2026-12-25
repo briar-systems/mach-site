@@ -45,8 +45,8 @@ pin = "a35cd308c2aab8a3457e1e0d4b366792dbffbd95"
 
 [dep.hedge]
 git = "https://github.com/briar-systems/hedge"
-ref = "tag/v0.31.0"
-pin = "a5b5a7abbc2f6fd7ae15904a6e463aa085a0e711"
+ref = "tag/v0.31.1"
+pin = "e7b7ba44ab386631ea4f00f8587924048f3dcee3"
 
 [dep.laurel]
 git = "https://github.com/briar-systems/laurel"
