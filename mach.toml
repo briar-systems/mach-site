@@ -40,8 +40,8 @@ pin = "9460d648b587c625236db97a41ff74ce01958100"
 
 [dep.http]
 git = "https://github.com/briar-systems/mach-http"
-ref = "tag/v0.33.0"
-pin = "6ac49fd45cacb4aa3dc9d767beb7c4d9d389ee14"
+ref = "tag/v0.33.1"
+pin = "2ec97b89080b2a8e6aea835b9da4f4472a4f08ae"
 
 [dep.fetch]
 git = "https://github.com/briar-systems/mach-fetch"
@@ -50,8 +50,8 @@ pin = "f8bd874b85743f46ae956719c8a6efc569fe8324"
 
 [dep.hedge]
 git = "https://github.com/briar-systems/hedge"
-ref = "tag/v0.34.2"
-pin = "ea74116378b8ad7b2554ec1c7d10cf3ad7d72a53"
+ref = "tag/v0.34.3"
+pin = "0da92d85e093eebdfa32785e9769cea5483ab24c"
 
 [dep.laurel]
 git = "https://github.com/briar-systems/laurel"
