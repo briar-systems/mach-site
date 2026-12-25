@@ -599,8 +599,8 @@ fun start_run(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     ret pending();
 }
 
-fun take_entries(refresher: *Refresher, run: *hedge_task.Run) service.Step {
-    val progress: i64 = github.poll(?refresher.github, run);
+fun take_entries(refresher: *Refresher) service.Step {
+    val progress: i64 = github.poll(?refresher.github);
     if (progress == github.PENDING) { ret pending(); }
     if (progress == github.FAILED) {
         ret failed(refresher, "entries.json could not be fetched",
@@ -643,8 +643,8 @@ fun next_batch(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     ret pending();
 }
 
-fun take_query(refresher: *Refresher, run: *hedge_task.Run) service.Step {
-    val progress: i64 = github.poll(?refresher.github, run);
+fun take_query(refresher: *Refresher) service.Step {
+    val progress: i64 = github.poll(?refresher.github);
     if (progress == github.PENDING) { ret pending(); }
     if (progress == github.FAILED) {
         ret failed(refresher, "github's graphql api could not be queried",
@@ -686,9 +686,9 @@ fun step(state: ptr, run: *hedge_task.Run) service.Step {
         github.finish(?refresher.github);
     }
     if (refresher.phase == PHASE_START)   { ret start_run(refresher, run); }
-    if (refresher.phase == PHASE_ENTRIES) { ret take_entries(refresher, run); }
+    if (refresher.phase == PHASE_ENTRIES) { ret take_entries(refresher); }
     if (refresher.phase == PHASE_BATCH)   { ret next_batch(refresher, run); }
-    if (refresher.phase == PHASE_QUERY)   { ret take_query(refresher, run); }
+    if (refresher.phase == PHASE_QUERY)   { ret take_query(refresher); }
     ret finish_run(refresher, run);
 }
 

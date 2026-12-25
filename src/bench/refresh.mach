@@ -166,7 +166,7 @@ fun start_run(refresher: *Refresher, run: *hedge_task.Run) service.Step {
 }
 
 fun take_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
-    val progress: i64 = github.poll(?refresher.github, run);
+    val progress: i64 = github.poll(?refresher.github);
     if (progress == github.PENDING) { ret pending(); }
     if (progress == github.FAILED) {
         ret failed(refresher, "mach-bench's latest release could not be fetched",
@@ -195,7 +195,7 @@ fun take_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
 
 # takes the download, which the client follows to the asset's storage
 fun take_download(refresher: *Refresher, run: *hedge_task.Run) service.Step {
-    val progress: i64 = github.poll(?refresher.github, run);
+    val progress: i64 = github.poll(?refresher.github);
     if (progress == github.PENDING) { ret pending(); }
     if (progress == github.FAILED) {
         ret failed(refresher, "results.json could not be fetched",
