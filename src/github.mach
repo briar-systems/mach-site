@@ -10,8 +10,8 @@
 # task's current snapshot, the last good one, stays in place.
 
 use crypto.contracts;
+use http_client: fetch.client;
 use hedge.clock;
-use hedge.outbound;
 use hedge.service;
 use hedge_task: hedge.task;
 use http.core.field;
@@ -51,7 +51,7 @@ pub rec Client {
     # the task's name, for the log
     name:     str;
     secrets:  laurel_secret.Source;
-    exchange: outbound.Exchange;
+    exchange: http_client.Exchange;
     items:    [FIELD_ITEMS]field.Field;
     headers:  [2]field.Field;
     auth:     [AUTH_BYTES]u8;
@@ -121,7 +121,7 @@ pub fun make(client: *Client, name: str, secrets: laurel_secret.Source, request:
     # said at start, so a refresh that fails before it needs the token says it too
     if (laurel_secret.borrow(secrets, text.text("github"), any_token, nil)
         == laurel_secret.BORROW_MISSING) { tokenless(client); }
-    ret outbound.make_exchange(?client.exchange, request, request_bytes, response,
+    ret http_client.make_exchange(?client.exchange, request, request_bytes, response,
         response_bytes, ?client.items[0], FIELD_ITEMS, field.limits(FIELD_ITEMS, 65536, 128, 16384));
 }
 
@@ -140,14 +140,14 @@ fun tokenless(client: *Client) {
 
 fun use_token(ctx: ptr, secret: contracts.SecretBytes) bool {
     val client: *Client = ctx::*Client;
-    ret outbound.secret_header(?client.headers[1], text.text("authorization"),
+    ret http_client.secret_header(?client.headers[1], text.text("authorization"),
         text.text("bearer "), secret, ?client.auth[0], AUTH_BYTES);
 }
 
 # stages the request's headers: `first`, then the token when it carries one.
 # with no token granted the request goes without, as github answers an
 # anonymous one within a lower rate limit, and that is logged once
-fun stage(client: *Client, request: *outbound.Request, first: field.Field, token: bool) bool {
+fun stage(client: *Client, request: *http_client.Request, first: field.Field, token: bool) bool {
     clear_auth(client);
     client.headers[0] = first;
     var count: usize = 1;
@@ -166,10 +166,10 @@ fun stage(client: *Client, request: *outbound.Request, first: field.Field, token
     ret true;
 }
 
-fun begin(client: *Client, run: *hedge_task.Run, request: outbound.Request) bool {
+fun begin(client: *Client, run: *hedge_task.Run, request: http_client.Request) bool {
     client.cause = 0;
-    outbound.set_user_agent(outbound.client(run.loop), text.text("machlang.org"));
-    if (hedge_task.begin(run, ?client.exchange, request) == outbound.INVALID) {
+    http_client.set_user_agent(http_client.client(run.loop), text.text("machlang.org"));
+    if (hedge_task.begin(run, ?client.exchange, request) == http_client.INVALID) {
         clear_auth(client);
         ret false;
     }
@@ -178,7 +178,7 @@ fun begin(client: *Client, run: *hedge_task.Run, request: outbound.Request) bool
 
 # begins a GET of the url in `target`, which never follows a redirect hop with the token
 fun get_target(client: *Client, run: *hedge_task.Run, accept: str, token: bool) bool {
-    var request: outbound.Request = outbound.request(method.GET,
+    var request: http_client.Request = http_client.request(method.GET,
         stored(?client.target[0], client.target_len));
     if (!stage(client, ?request, field.Field{name: text.text("accept"), value: text.text(accept),
         sensitive: false}, token)) { ret false; }
@@ -215,7 +215,7 @@ pub fun download(client: *Client, run: *hedge_task.Run, url: view.View) bool {
 # reads, so sending it twice is harmless
 pub fun graphql(client: *Client, run: *hedge_task.Run, url: view.View, body: view.View) bool {
     client.follows = false;
-    var request: outbound.Request = outbound.request(method.POST, url);
+    var request: http_client.Request = http_client.request(method.POST, url);
     if (!stage(client, ?request, field.Field{name: text.text("content-type"),
         value: text.text("application/json"), sensitive: false}, true)) { ret false; }
     request.body        = body;
@@ -229,7 +229,7 @@ fun redirected(code: u64) bool {
 
 fun fail(client: *Client, cause: u64) i64 {
     client.cause = cause;
-    outbound.finish(?client.exchange);
+    http_client.finish(?client.exchange);
     clear_auth(client);
     ret FAILED;
 }
@@ -237,11 +237,11 @@ fun fail(client: *Client, cause: u64) i64 {
 # the next hop of a download, to the redirect's location without the token
 fun follow(client: *Client, run: *hedge_task.Run, code: u64) i64 {
     if (client.redirects == MAX_REDIRECTS) { ret fail(client, code); }
-    val location: *field.Field = field.find_first(outbound.response(?client.exchange).fields,
+    val location: *field.Field = field.find_first(http_client.response(?client.exchange).fields,
         text.text("location"));
     var next: usize = 0;
     if (location != nil) { next = copy_into(?client.target[0], URL_BYTES, location.value); }
-    outbound.finish(?client.exchange);
+    http_client.finish(?client.exchange);
     if (next == 0) { ret fail(client, code); }
     client.target_len = next;
     client.redirects  = client.redirects + 1;
@@ -252,10 +252,10 @@ fun follow(client: *Client, run: *hedge_task.Run, code: u64) i64 {
 # the request's progress: ANSWERED with a 200, PENDING, or FAILED with the
 # exchange finished and `cause` holding why
 pub fun poll(client: *Client, run: *hedge_task.Run) i64 {
-    val polled: outbound.Status = outbound.poll(?client.exchange, clock.instant());
-    if (polled == outbound.PENDING) { ret PENDING; }
-    if (polled != outbound.OK)      { ret fail(client, outbound.cause(?client.exchange)::u64); }
-    val code: u64 = outbound.response(?client.exchange).status::u64;
+    val polled: http_client.Status = http_client.poll(?client.exchange, clock.instant());
+    if (polled == http_client.PENDING) { ret PENDING; }
+    if (polled != http_client.OK)      { ret fail(client, http_client.cause(?client.exchange)::u64); }
+    val code: u64 = http_client.response(?client.exchange).status::u64;
     if (code == 200)                        { ret ANSWERED; }
     if (client.follows && redirected(code)) { ret follow(client, run, code); }
     ret fail(client, code);
@@ -268,7 +268,7 @@ pub fun cause(client: *Client) u64 {
 
 # the body of the answer, valid until `finish`
 pub fun body(client: *Client) view.View {
-    ret outbound.response(?client.exchange).body;
+    ret http_client.response(?client.exchange).body;
 }
 
 # the answer parsed as json into `heap`, which the caller resets
@@ -285,7 +285,7 @@ pub fun parse_body(client: *Client, heap: *A.Allocator, output: *json_value.Valu
 
 # ends the request, once its answer is taken
 pub fun finish(client: *Client) {
-    outbound.finish(?client.exchange);
+    http_client.finish(?client.exchange);
     clear_auth(client);
 }
 
