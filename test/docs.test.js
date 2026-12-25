@@ -269,5 +269,5 @@ test("a fetch the network drops is made again, and one that says the file is mis
   const down = async () => { throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } }); };
   waits.length = 0;
   await assert.rejects(guide.fetchGuide(down, "v7.3.0", wait), /nav\.json could not be fetched: ENOTFOUND/);
-  assert.deepEqual(waits, [250, 500, 1000]);
+  assert.deepEqual(waits, [250, 500, 1000, 2000, 4000, 8000, 16000]);
 });
