@@ -28,6 +28,10 @@ drain_ms = 10000
 linger_ms = 2000
 stop_ms = 5000
 
+# the platform reads each record's severity from its json
+[telemetry]
+log_format = "json"
+
 # the platform names the address in the environment, as LISTEN=0.0.0.0:8080.
 # a run without it, as on a checkout, serves on the loopback alone
 [[listener]]
