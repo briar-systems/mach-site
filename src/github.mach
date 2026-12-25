@@ -1,16 +1,16 @@
 # the github client the site's background refreshes share
 #
-# a client owns one exchange, the github token while a request carries it, the
-# redirects a download follows, and how a run that fails ends. each request
-# names whether it carries the token. a download carries none and follows the
-# redirect github answers with to an asset's storage, and no hop of a redirect
-# is ever handed the token, whatever the first request carried.
+# a client owns one exchange, the github token while a request carries it, and
+# how a run that fails ends. each request names whether it carries the token,
+# and one that does follows no redirect. a download carries none and follows
+# the redirects github answers with to an asset's storage.
 #
 # a run that fails ends through `failed`, which publishes nothing, so the
 # task's current snapshot, the last good one, stays in place.
 
 use crypto.contracts;
 use http_client: fetch.client;
+use fetch.client.redirect;
 use hedge.clock;
 use hedge.service;
 use hedge_task: hedge.task;
@@ -55,11 +55,8 @@ pub rec Client {
     items:    [FIELD_ITEMS]field.Field;
     headers:  [2]field.Field;
     auth:     [AUTH_BYTES]u8;
-    # whether the request in flight follows a redirect, and how many it has
-    follows:    bool;
-    redirects:  usize;
-    target:     [URL_BYTES]u8;
-    target_len: usize;
+    # the url of the request in flight
+    target: [URL_BYTES]u8;
     # whether the absence of the github token was logged
     tokenless: bool;
     # the status or the exchange's cause of the last request that failed
@@ -115,7 +112,6 @@ pub fun make(client: *Client, name: str, secrets: laurel_secret.Source, request:
     request_bytes: usize, response: *u8, response_bytes: usize) bool {
     client.name      = name;
     client.secrets   = secrets;
-    client.follows   = false;
     client.tokenless = false;
     clear_auth(client);
     # said at start, so a refresh that fails before it needs the token says it too
@@ -176,10 +172,14 @@ fun begin(client: *Client, run: *hedge_task.Run, request: http_client.Request) b
     ret true;
 }
 
-# begins a GET of the url in `target`, which never follows a redirect hop with the token
-fun get_target(client: *Client, run: *hedge_task.Run, accept: str, token: bool) bool {
+# begins a GET of `url`, following redirects as `redirects` says
+fun get_following(client: *Client, run: *hedge_task.Run, url: view.View, accept: str,
+    token: bool, redirects: redirect.Policy) bool {
+    val length: usize = copy_into(?client.target[0], URL_BYTES, url);
+    if (length == 0) { ret false; }
     var request: http_client.Request = http_client.request(method.GET,
-        stored(?client.target[0], client.target_len));
+        stored(?client.target[0], length));
+    request.redirects = redirects;
     if (!stage(client, ?request, field.Field{name: text.text("accept"), value: text.text(accept),
         sensitive: false}, token)) { ret false; }
     ret begin(client, run, request);
@@ -191,10 +191,7 @@ fun get_target(client: *Client, run: *hedge_task.Run, accept: str, token: bool) 
 # ret:    whether the request was begun
 pub fun get(client: *Client, run: *hedge_task.Run, url: view.View, accept: str, token: bool)
     bool {
-    client.follows    = false;
-    client.target_len = copy_into(?client.target[0], URL_BYTES, url);
-    if (client.target_len == 0) { ret false; }
-    ret get_target(client, run, accept, token);
+    ret get_following(client, run, url, accept, token, redirect.none());
 }
 
 # begins a GET of a github rest api url, with the token
@@ -205,26 +202,18 @@ pub fun api(client: *Client, run: *hedge_task.Run, url: view.View) bool {
 # begins the download of a public asset, without the token, following the
 # redirects to its storage
 pub fun download(client: *Client, run: *hedge_task.Run, url: view.View) bool {
-    if (!get(client, run, url, "*/*", false)) { ret false; }
-    client.follows   = true;
-    client.redirects = 0;
-    ret true;
+    ret get_following(client, run, url, "*/*", false, redirect.up_to(MAX_REDIRECTS));
 }
 
 # begins a POST of a graphql query to `url`, with the token. a query only
 # reads, so sending it twice is harmless
 pub fun graphql(client: *Client, run: *hedge_task.Run, url: view.View, body: view.View) bool {
-    client.follows = false;
     var request: http_client.Request = http_client.request(method.POST, url);
     if (!stage(client, ?request, field.Field{name: text.text("content-type"),
         value: text.text("application/json"), sensitive: false}, true)) { ret false; }
     request.body        = body;
     request.replay_safe = true;
     ret begin(client, run, request);
-}
-
-fun redirected(code: u64) bool {
-    ret code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
 }
 
 fun fail(client: *Client, cause: u64) i64 {
@@ -234,30 +223,14 @@ fun fail(client: *Client, cause: u64) i64 {
     ret FAILED;
 }
 
-# the next hop of a download, to the redirect's location without the token
-fun follow(client: *Client, run: *hedge_task.Run, code: u64) i64 {
-    if (client.redirects == MAX_REDIRECTS) { ret fail(client, code); }
-    val location: *field.Field = field.find_first(http_client.response(?client.exchange).fields,
-        text.text("location"));
-    var next: usize = 0;
-    if (location != nil) { next = copy_into(?client.target[0], URL_BYTES, location.value); }
-    http_client.finish(?client.exchange);
-    if (next == 0) { ret fail(client, code); }
-    client.target_len = next;
-    client.redirects  = client.redirects + 1;
-    if (!get_target(client, run, "*/*", false)) { ret fail(client, 0); }
-    ret PENDING;
-}
-
 # the request's progress: ANSWERED with a 200, PENDING, or FAILED with the
 # exchange finished and `cause` holding why
-pub fun poll(client: *Client, run: *hedge_task.Run) i64 {
+pub fun poll(client: *Client) i64 {
     val polled: http_client.Status = http_client.poll(?client.exchange, clock.instant());
     if (polled == http_client.PENDING) { ret PENDING; }
     if (polled != http_client.OK)      { ret fail(client, http_client.cause(?client.exchange)::u64); }
     val code: u64 = http_client.response(?client.exchange).status::u64;
-    if (code == 200)                        { ret ANSWERED; }
-    if (client.follows && redirected(code)) { ret follow(client, run, code); }
+    if (code == 200) { ret ANSWERED; }
     ret fail(client, code);
 }
 

@@ -317,9 +317,8 @@ fun begin_get(refresher: *Refresher, run: *hedge_task.Run, length: usize, api: b
 }
 
 # whether the request was answered: false with `step` pending, or failed for `what`
-fun answered(refresher: *Refresher, run: *hedge_task.Run, what: str, step: *service.Step)
-    bool {
-    val progress: i64 = github.poll(?refresher.github, run);
+fun answered(refresher: *Refresher, what: str, step: *service.Step) bool {
+    val progress: i64 = github.poll(?refresher.github);
     if (progress == github.PENDING) {
         @step = pending();
         ret false;
@@ -394,7 +393,7 @@ fun start_run(refresher: *Refresher, run: *hedge_task.Run) service.Step {
 
 fun take_release(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     var step: service.Step;
-    if (!answered(refresher, run, "mach's latest release could not be fetched", ?step)) {
+    if (!answered(refresher, "mach's latest release could not be fetched", ?step)) {
         ret step;
     }
     val found: bool = latest(refresher);
@@ -465,9 +464,9 @@ fun source_name(source: *Source) view.View {
     ret stored(?source.name[0], source.name_len);
 }
 
-fun take_listing(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+fun take_listing(refresher: *Refresher) service.Step {
     var step: service.Step;
-    if (!answered(refresher, run, "doc/language could not be listed", ?step)) { ret step; }
+    if (!answered(refresher, "doc/language could not be listed", ?step)) { ret step; }
     var listing:  json_value.Value;
     val parsed:   bool = parse_body(refresher, ?listing);
     val gathered: bool = parsed && gather(refresher, ?listing);
@@ -499,9 +498,9 @@ fun next_file(refresher: *Refresher, run: *hedge_task.Run) service.Step {
     ret pending();
 }
 
-fun take_file(refresher: *Refresher, run: *hedge_task.Run) service.Step {
+fun take_file(refresher: *Refresher) service.Step {
     var step: service.Step;
-    if (!answered(refresher, run, "a doc/language file could not be fetched", ?step)) {
+    if (!answered(refresher, "a doc/language file could not be fetched", ?step)) {
         ret step;
     }
     val body: view.View = github.body(?refresher.github);
@@ -671,9 +670,9 @@ fun step(state: ptr, run: *hedge_task.Run) service.Step {
     }
     if (refresher.phase == PHASE_START)    { ret start_run(refresher, run); }
     if (refresher.phase == PHASE_RELEASE)  { ret take_release(refresher, run); }
-    if (refresher.phase == PHASE_LISTING)  { ret take_listing(refresher, run); }
+    if (refresher.phase == PHASE_LISTING)  { ret take_listing(refresher); }
     if (refresher.phase == PHASE_NEXT)     { ret next_file(refresher, run); }
-    if (refresher.phase == PHASE_FETCHING) { ret take_file(refresher, run); }
+    if (refresher.phase == PHASE_FETCHING) { ret take_file(refresher); }
     ret finish_run(refresher, run);
 }
 
