@@ -55,8 +55,8 @@ pin = "229b76a38c3be96f538110413fa7207d139e59c3"
 
 [dep.laurel]
 git = "https://github.com/briar-systems/laurel"
-ref = "tag/v0.27.0"
-pin = "54d41b88e88f504b77138b3b2c5c4ce4f38285fd"
+ref = "tag/v0.27.1"
+pin = "204b9447c94470eab3fed631b707e09cbfd68f7f"
 
 [dep.graft]
 git = "https://github.com/briar-systems/graft"
