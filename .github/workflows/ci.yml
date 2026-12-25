@@ -25,7 +25,7 @@ jobs:
           for f in public/install.sh public/install.ps1; do
             url=$(grep -oE 'https://[^"| ]+' "$f" | head -n1)
             echo "$f -> $url"
-            curl -fsSIL -o /dev/null "$url"
+            curl -fsSIL --retry 5 -o /dev/null "$url"
           done
 
   version:
