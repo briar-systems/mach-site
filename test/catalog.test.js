@@ -3,7 +3,9 @@
 // volume yet:
 //   SITE_URL=http://127.0.0.1:8080 STUB_PORT=18212 STUB_TOKEN=test-token \
 //   WEBHOOK_SECRET=test-secret MACH_BUILT=7.3.1 STD_BUILT=10.10.0 node --test test/catalog.test.js
-// it checks the cold start, the webhook's signature check, the refresh, the
+// it has to come right after the server's start, while the refreshes the server
+// began still ask github again. it checks the cold start, that those refreshes
+// get through once github answers, the webhook's signature check, the refresh, the
 // json, the page with and without filters, that serving the page never calls
 // github, and that a merged entry shows once the webhook fires.
 const test = require("node:test");
@@ -59,6 +61,15 @@ async function catalogWhen(ready) {
   }
 }
 
+// resolves once `ready` does, polling for up to 10 seconds
+async function until(what, ready) {
+  const last = Date.now() + 10000;
+  while (!(await ready())) {
+    if (Date.now() > last) { throw new Error(`${what} did not happen within 10 seconds`); }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 function cards(html) {
   return [...html.matchAll(/<a class="eco-name" href="[^"]*"[^>]*>([^<]*)<\/a>/g)].map((m) => m[1]);
 }
@@ -97,6 +108,15 @@ test("the stub starts", async () => {
   assert.equal(stub.exitCode, null);
 });
 
+test("the refreshes that found github unreachable ask again and get through", async () => {
+  await until("every refresh", async () => {
+    const health = await request("GET", "/healthz");
+    return !/^(catalog_generated|llms_version|performance_version) none$/m.test(health.body);
+  });
+  await new Promise((r) => setTimeout(r, 300));
+  calls = 0;
+});
+
 test("unsigned and mis-signed webhook calls are refused", async () => {
   const body = '{"ref":"refs/heads/main"}';
   for (const signature of [null, sign(body, "not-the-secret"), "sha256=zz", sign(body + " ", SECRET)]) {
@@ -111,6 +131,7 @@ test("a signed webhook refreshes the catalog within seconds", async () => {
   const body = '{"ref":"refs/heads/main"}';
   const res = await hook(body, sign(body, SECRET));
   assert.equal(res.status, 202);
+  await until("the refresh", () => calls >= 2);
   const doc = await catalogWhen((d) => d.entries.length === 5);
   assert.equal(doc.stale, false);
   assert.deepEqual(doc.categories.map((c) => c.id), ["core", "web"]);
@@ -192,5 +213,5 @@ test("an entry merged into the listing shows once the webhook fires", async () =
 
 test("the health check reports the catalog's age", async () => {
   const res = await request("GET", "/healthz");
-  assert.match(res.body, /^ok\ncatalog_generated \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\ncatalog_age_seconds \d+\ncatalog_stale false\nllms_version none\nperformance_version (none|v\S+)\nmach_version [\d.]+\nstd_version [\d.]+\n$/);
+  assert.match(res.body, /^ok\ncatalog_generated \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\ncatalog_age_seconds \d+\ncatalog_stale false\nllms_version [\d.]+\nllms_age_seconds \d+\nperformance_version v\S+\nmach_version [\d.]+\nstd_version [\d.]+\n$/);
 });
