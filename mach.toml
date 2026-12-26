@@ -50,8 +50,8 @@ pin = "f8bd874b85743f46ae956719c8a6efc569fe8324"
 
 [dep.hedge]
 git = "https://github.com/briar-systems/hedge"
-ref = "tag/v0.35.0"
-pin = "f07473b1351c3db25d9d7a00c4062f82976b7cf4"
+ref = "tag/v0.35.2"
+pin = "3f9f38b29be772672d7d1d18715ec80f0eb1b887"
 
 [dep.laurel]
 git = "https://github.com/briar-systems/laurel"
@@ -65,8 +65,8 @@ pin = "69ab56330db8721786c746e39f7d588db01aa810"
 
 [dep.crypto]
 git = "https://github.com/briar-systems/mach-crypto"
-ref = "tag/v0.31.3"
-pin = "531ec9350f87cf93fdb9e199da44a7705f197e48"
+ref = "tag/v0.31.4"
+pin = "a7f816ab1eebee95f9af55468d8676b7ec34394a"
 
 [dep.tls]
 git = "https://github.com/briar-systems/mach-tls"
