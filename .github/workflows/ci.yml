@@ -198,9 +198,9 @@ jobs:
           }
           cid=$(serve /data/ecosystem.json)
           up
-          SITE_URL=http://127.0.0.1:8080 node --test test/serve.test.js
           SITE_URL=http://127.0.0.1:8080 STUB_PORT=18212 STUB_TOKEN=test-token \
             WEBHOOK_SECRET=test-secret MACH_BUILT="$built" STD_BUILT="$std" node --test test/catalog.test.js
+          SITE_URL=http://127.0.0.1:8080 node --test test/serve.test.js
           stop "$cid"
           # the stub is gone with its test, so github is unreachable: a restart
           # serves the catalog kept on the volume and reports its age

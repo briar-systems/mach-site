@@ -5,12 +5,14 @@
 # and one that does follows no redirect. a download carries none and follows
 # the redirects github answers with to an asset's storage.
 #
-# a run that fails ends through `failed`, which publishes nothing, so the
+# a request that github is too busy for, or that does not reach it, is sent again
+# after a wait. a run that fails for good ends through `failed`, which publishes nothing, so the
 # task's current snapshot, the last good one, stays in place.
 
 use crypto.contracts;
 use http_client: fetch.client;
 use fetch.client.redirect;
+use fetch.client.retry;
 use hedge.clock;
 use hedge.service;
 use hedge_task: hedge.task;
@@ -42,6 +44,8 @@ val     AUTH_BYTES:    usize = 512;
 val     FIELD_ITEMS:   usize = 64;
 val     DETAIL_BYTES:  usize = 256;
 val     MAX_REDIRECTS: usize = 4;
+# how often a request is sent in all when github is too busy or out of reach
+val MAX_ATTEMPTS: usize = 5;
 
 pub val PENDING:  i64 = 0;
 pub val ANSWERED: i64 = 1;
@@ -180,6 +184,7 @@ fun get_following(client: *Client, run: *hedge_task.Run, url: view.View, accept:
     var request: http_client.Request = http_client.request(method.GET,
         stored(?client.target[0], length));
     request.redirects = redirects;
+    request.retries   = retry.up_to(MAX_ATTEMPTS);
     if (!stage(client, ?request, field.Field{name: text.text("accept"), value: text.text(accept),
         sensitive: false}, token)) { ret false; }
     ret begin(client, run, request);
@@ -213,6 +218,7 @@ pub fun graphql(client: *Client, run: *hedge_task.Run, url: view.View, body: vie
         value: text.text("application/json"), sensitive: false}, true)) { ret false; }
     request.body        = body;
     request.replay_safe = true;
+    request.retries     = retry.up_to(MAX_ATTEMPTS);
     ret begin(client, run, request);
 }
 
