@@ -40,8 +40,8 @@ pin = "9460d648b587c625236db97a41ff74ce01958100"
 
 [dep.http]
 git = "https://github.com/briar-systems/mach-http"
-ref = "tag/v0.33.1"
-pin = "2ec97b89080b2a8e6aea835b9da4f4472a4f08ae"
+ref = "tag/v0.33.3"
+pin = "fde042a68e0e123c901baa9cf4f22c3f54778fe8"
 
 [dep.fetch]
 git = "https://github.com/briar-systems/mach-fetch"
@@ -50,8 +50,8 @@ pin = "f8bd874b85743f46ae956719c8a6efc569fe8324"
 
 [dep.hedge]
 git = "https://github.com/briar-systems/hedge"
-ref = "tag/v0.34.3"
-pin = "0da92d85e093eebdfa32785e9769cea5483ab24c"
+ref = "tag/v0.35.0"
+pin = "f07473b1351c3db25d9d7a00c4062f82976b7cf4"
 
 [dep.laurel]
 git = "https://github.com/briar-systems/laurel"
@@ -65,8 +65,8 @@ pin = "69ab56330db8721786c746e39f7d588db01aa810"
 
 [dep.crypto]
 git = "https://github.com/briar-systems/mach-crypto"
-ref = "tag/v0.31.2"
-pin = "41af92f7c667675b6a9b33ef8a89f98260bcf232"
+ref = "tag/v0.31.3"
+pin = "531ec9350f87cf93fdb9e199da44a7705f197e48"
 
 [dep.tls]
 git = "https://github.com/briar-systems/mach-tls"
@@ -97,6 +97,11 @@ pin = "db176959068e4957d39ab71e1c5a6d84bc6b63bd"
 git = "https://github.com/briar-systems/mach-json"
 ref = "tag/v0.5.0"
 pin = "06c6205c680a0edf0b1515aef97b3260d2f4ac62"
+
+[dep.deflate]
+git = "https://github.com/briar-systems/mach-deflate"
+ref = "tag/v0.2.1"
+pin = "4c6980e8d8fdf7db5cf7eb3f93eaa797d807530a"
 
 [dep.toml]
 git = "https://github.com/briar-systems/mach-toml"
