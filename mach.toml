@@ -35,8 +35,8 @@ need    = []
 # hedge and laurel.
 [dep.std]
 git = "https://github.com/briar-systems/mach-std"
-ref = "tag/v11.15.0"
-pin = "9be626af61df9963e0c381fca36d9c6a414cb1e8"
+ref = "tag/v11.15.1"
+pin = "366bcd0f55d32d353763ddb35060e945dc976a86"
 
 [dep.http]
 git = "https://github.com/briar-systems/mach-http"
@@ -50,8 +50,8 @@ pin = "a2b7fcf7e41cae90fcfda490afd7cae3a8cc62db"
 
 [dep.hedge]
 git = "https://github.com/briar-systems/hedge"
-ref = "tag/v0.36.0"
-pin = "edf6e34fc131e031f7d988125737e1a9f9c9ee8f"
+ref = "tag/v0.37.0"
+pin = "5554eb2c1a4881fad10a4f78c00ead9c9db3c6a6"
 
 [dep.laurel]
 git = "https://github.com/briar-systems/laurel"
@@ -60,8 +60,8 @@ pin = "74d8c6d8fec42dcb104eed0373ddb220f38d61f4"
 
 [dep.graft]
 git = "https://github.com/briar-systems/graft"
-ref = "tag/v0.12.0"
-pin = "a115f77fdfb0851e857e870b35cc0cb54234b2c5"
+ref = "tag/v0.13.0"
+pin = "dd5aee8e0a247c7f0c46b7f03b2d76fefe696eb3"
 
 [dep.crypto]
 git = "https://github.com/briar-systems/mach-crypto"
@@ -75,8 +75,8 @@ pin = "75b4c1fadfc215bb630c91b006ea48e9fefdbecd"
 
 [dep.quic]
 git = "https://github.com/briar-systems/mach-quic"
-ref = "tag/v0.35.1"
-pin = "258746841830f058a4b3c200fd9b8b672cac739a"
+ref = "tag/v0.35.2"
+pin = "531a7fb97b8af5565582b94c817bbfb58471816a"
 
 [dep.acme]
 git = "https://github.com/briar-systems/mach-acme"
