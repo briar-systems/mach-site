@@ -323,6 +323,25 @@
     FaceForward: "faceforward", Reflect: "reflect", Refract: "refract",
   };
 
+  // scans of an integer's bits, which glsl es 3.00 has no function for, each as
+  // the body of one over `x`, an unsigned scalar or vector. a scan that finds no
+  // bit gives all ones, as in SPIR-V. the later ones call the earlier
+  const BIT_SCANS = {
+    BitCount: [
+      "x -= (x >> 1) & 0x55555555u;",
+      "x = (x & 0x33333333u) + ((x >> 2) & 0x33333333u);",
+      "x = (x + (x >> 4)) & 0x0f0f0f0fu;",
+      "return (x * 0x01010101u) >> 24;",
+    ],
+    // every bit below the highest set, and one less than their count
+    FindUMsb: [
+      "x |= x >> 1; x |= x >> 2; x |= x >> 4; x |= x >> 8; x |= x >> 16;",
+      "return pg_BitCount(x) - 1u;",
+    ],
+    // the lowest set bit alone
+    FindILsb: ["return pg_FindUMsb(x & (~x + 1u));"],
+  };
+
   // binary instructions as an operator, and how they read integer operands:
   // `r` as the result's type, `s` signed, `u` unsigned, `-` as they are
   const BINARY = {
@@ -543,6 +562,15 @@
 
     // ---- functions ----
 
+    // the unsigned types whose bits the module scans, which the shader defines
+    // BIT_SCANS over
+    const scanned = new Set();
+    function scan(name, typeId, arg) {
+      scanned.add(intName(typeOf(arg), false));
+      return to(typeId, "pg_" + name + "(" + as(arg, "u") + ")", "u");
+    }
+    const scans = (t) => Object.keys(BIT_SCANS).map((name) => t + " pg_" + name + "(" + t + " x) {\n  " + BIT_SCANS[name].join("\n  ") + "\n}");
+
     function signature(fn) {
       const params = fn.params.map((p) => {
         if (type(p.type).kind === "pointer") { refuse("a function that takes a pointer"); }
@@ -662,6 +690,7 @@
           case Op.OuterProduct: return set(inst, "outerProduct(" + value(w[2]) + ", " + value(w[3]) + ")");
           case Op.FNegate: return set(inst, "(-" + value(w[2]) + ")");
           case Op.SNegate: return set(inst, to(w[0], "(-" + as(w[2], "s") + ")", "s"));
+          case Op.BitCount: return set(inst, scan("BitCount", w[0], w[2]));
           case Op.Not: return set(inst, "(~" + value(w[2]) + ")");
           case Op.FRem: return set(inst, "(" + value(w[2]) + " - " + value(w[3]) + " * trunc(" + value(w[2]) + " / " + value(w[3]) + "))");
           case Op.FMod: return set(inst, "mod(" + value(w[2]) + ", " + value(w[3]) + ")");
@@ -697,6 +726,7 @@
             const called = lib === "GLSL.std.450" ? grammar.std450[w[3]] : null;
             const mapped = called && STD450[called];
             if (called === "Fma") { return set(inst, "(" + value(w[4]) + " * " + value(w[5]) + " + " + value(w[6]) + ")"); }
+            if (BIT_SCANS[called]) { return set(inst, scan(called, w[0], w[4])); }
             if (!mapped) { return refuse((called || lib + " instruction " + w[3]) + ", which GLSL ES 3.00 has no function for"); }
             const how = mapped[1] === ":" ? mapped[0] : "-";
             const args = Array.from(w.subarray(4)).map((arg) => (type(typeOf(arg)).kind === "pointer" ? pointer(arg) : as(arg, how)));
@@ -790,6 +820,7 @@
 
     const functions = m.functions.map(emitFunction);
     const glsl = head.concat(
+      ...Array.from(scanned, scans),
       m.functions.map((fn) => signature(fn) + ";"),
       [""],
       functions,
