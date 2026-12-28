@@ -225,6 +225,17 @@ test("the home page shows the newest items between its markers", () => {
   assert.throws(() => news.home("<main></main>", []), /holds no/);
 });
 
+test("the home page keeps its last place for the newest article", () => {
+  const items = news.load(FIXTURES);
+  const shown = (...kinds) => {
+    const html = news.home(news.HOME_OPEN + news.HOME_CLOSE, items.map((it, i) => ({ ...it, kind: kinds[i] })));
+    return Array.from(html.matchAll(/<h3 class="news-item-title"><a href="\/news\/([^"]+)\/">/g), (m) => m[1]);
+  };
+  assert.deepEqual(shown("release", "release", "article"), ["third-item", "first-item"]);
+  assert.deepEqual(shown("article", "release", "article"), ["third-item", "second-item"]);
+  assert.deepEqual(shown("release", "release", "release"), ["third-item", "second-item"]);
+});
+
 test("the sitemap lists each page once, by its canonical address", () => {
   built(FIXTURES, (read) => {
     const xml = read("sitemap.xml");
