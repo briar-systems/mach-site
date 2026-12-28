@@ -69,7 +69,9 @@ does the same by hand. The server never watches for releases itself.
 The news at `/news/` is built from `news/`, one markdown file per item, named
 `<yyyy>-<mm>-<dd>-<slug>.md` and served at `/news/<slug>/`. Adding an item is
 adding a file. The image builds its page, the lists, the feed at
-`/news/feed.xml`, the home page's latest items and the sitemap from it.
+`/news/feed.xml`, the home page's latest items and the sitemap from it. The home
+page shows two: the newest item, and the newest article or, when that is the
+newest item or there is none, the second newest item.
 
 An item opens with its front matter, one `key: value` a line:
 

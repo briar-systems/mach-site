@@ -3,7 +3,7 @@
 // <yyyy>-<mm>-<dd>-<slug>.md, opening with its front matter. each item is
 // rendered through markdown.js, the docs' renderer, to /news/<slug>/, and the
 // list of them to /news/ and to /news/kind/<kind>/ for each kind. the atom feed
-// is /news/feed.xml, and the newest items are written into the home page
+// is /news/feed.xml, and the latest items are written into the home page
 // between its news markers. adding an item is adding a file.
 //
 // usage: build-news.js [news dir] [public dir]
@@ -20,7 +20,7 @@ const REPO = "https://github.com/briar-systems/mach";
 const PUBLISHER = "Briar Systems";
 // the image a page shares when its item names none
 const IMAGE = "/assets/mach_512.png";
-// the items the home page shows
+// how many items the home page shows
 const LATEST = 2;
 // what an item may be, as its kind is written and as the list names it
 const KINDS = { release: "releases", article: "articles" };
@@ -380,14 +380,23 @@ ${entries}
 `;
 }
 
-// the home page's news: the newest items between its markers, or nothing
+// the items the home page shows: the newest, with the last place kept for the
+// newest article, which releases would otherwise push out within days
+function latest(items) {
+  const newest = items.slice(0, LATEST);
+  const article = items.find((it) => it.kind === "article");
+  if (!article || newest.includes(article)) { return newest; }
+  return [...newest.slice(0, LATEST - 1), article];
+}
+
+// the home page's news: the latest items between its markers, or nothing
 // there when there are none
 function home(html, items) {
   const open = html.indexOf(HOME_OPEN);
   const close = html.indexOf(HOME_CLOSE);
   if (open < 0 || close < open) { throw new Error("the home page holds no `" + HOME_OPEN + "` ... `" + HOME_CLOSE + "` for its news"); }
-  const latest = items.slice(0, LATEST);
-  const section = latest.length ? `
+  const shown = latest(items);
+  const section = shown.length ? `
                 <section class="section wrap news-latest" aria-labelledby="news-latest-title">
                     <div class="showcase-head">
                         <div class="section-head">
@@ -397,7 +406,7 @@ function home(html, items) {
                         <a href="/news/" class="more">all news <svg aria-hidden="true"><use href="#icon-arrow" /></svg></a>
                     </div>
                     <div class="news-list news-list-latest">
-${latest.map((it) => entry(it, "h3").replace(/^ {4}/gm, "        ")).join("\n")}
+${shown.map((it) => entry(it, "h3").replace(/^ {4}/gm, "        ")).join("\n")}
                     </div>
                 </section>
                 ` : "";
