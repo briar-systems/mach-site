@@ -39,11 +39,13 @@ const KEYS = {
 const HOME_OPEN = "<!-- news: written by .github/scripts/build-news.js from news/ -->";
 const HOME_CLOSE = "<!-- /news -->";
 
-function day(value, key, where) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  const d = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  if (!d || d.toISOString().slice(0, 10) !== value) { throw new Error(where + ": " + key + " is a date written yyyy-mm-dd, not " + value); }
-  return value;
+// when an item was published or updated, a day or a second of one in utc: as
+// written, its day, and the second it stands for, a day's first
+function moment(value, key, where) {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T00:00:00Z" : value;
+  const d = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(at) ? new Date(at) : null;
+  if (!d || isNaN(d) || d.toISOString().replace(".000", "") !== at) { throw new Error(where + ": " + key + " is a date written yyyy-mm-dd or yyyy-mm-ddThh:mm:ssZ, not " + value); }
+  return { written: value, day: at.slice(0, 10), at };
 }
 
 // the front matter: one `key: value` a line between two `---` lines, each key
@@ -85,13 +87,16 @@ function linker(base) {
 function item(dir, file) {
   const name = /^(\d{4}-\d{2}-\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/.exec(file);
   if (!name) { throw new Error(file + ": an item is named <yyyy>-<mm>-<dd>-<slug>.md, its slug lowercase words joined by dashes"); }
-  const [, date, slug] = name;
+  const [, day, slug] = name;
   if (RESERVED.has(slug)) { throw new Error(file + ": /news/" + slug + "/ is taken by the list"); }
   const { meta, body } = front(fs.readFileSync(path.join(dir, file), "utf8").replace(/\r/g, ""), file);
-  if (day(meta.date, "date", file) !== date) { throw new Error(file + ": the date in its name is " + date + " and its front matter says " + meta.date); }
+  const date = moment(meta.date, "date", file);
+  if (date.day !== day) { throw new Error(file + ": the date in its name is " + day + " and its front matter says " + meta.date); }
   if (!(meta.kind in KINDS)) { throw new Error(file + ": kind is one of " + Object.keys(KINDS).join(", ") + ", not " + meta.kind); }
-  const updated = meta.updated ? day(meta.updated, "updated", file) : date;
-  if (updated < date) { throw new Error(file + ": updated, " + updated + ", is before its date"); }
+  let updated = meta.updated ? moment(meta.updated, "updated", file) : date;
+  if (updated.written === updated.day ? updated.day < day : updated.at < date.at) { throw new Error(file + ": updated, " + updated.written + ", is before its date"); }
+  // an update given as the day of a timed item is no earlier than the item
+  if (updated.at < date.at) { updated = date; }
   const tags = meta.tags ? meta.tags.split(",").map((t) => t.trim()) : [];
   if (tags.some((t) => t === "")) { throw new Error(file + ": tags is a list of names joined by commas"); }
   if (meta.image && !/^(\/(?!\/)|https:\/\/)/.test(meta.image)) { throw new Error(file + ": image is a path of the site or an https address, not " + meta.image); }
@@ -116,9 +121,10 @@ function item(dir, file) {
   };
 }
 
-// every item, newest first, the newer of a day's items by name
+// every item, newest first, the newer of one moment's items by name
 function load(dir) {
   const items = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort().reverse().map((f) => item(dir, f));
+  items.sort((a, b) => (a.date.at < b.date.at ? 1 : a.date.at > b.date.at ? -1 : 0));
   const seen = new Set();
   for (const it of items) {
     if (seen.has(it.slug)) { throw new Error(it.file + ": another item takes /news/" + it.slug + "/"); }
@@ -239,7 +245,7 @@ function sharing({ type, title, description, url, image, wide }) {
 
 // the line over an item's title: its kind and its day
 function dateline(it) {
-  return `<span class="news-kind">${it.kind}</span><time datetime="${it.date}">${readable(it.date)}</time>`;
+  return `<span class="news-kind">${it.kind}</span><time datetime="${it.date.written}">${readable(it.date.day)}</time>`;
 }
 
 // one item as the lists show it
@@ -298,8 +304,8 @@ function ld(it) {
     "@type": it.kind === "release" ? "NewsArticle" : "Article",
     headline: it.title,
     description: it.summary,
-    datePublished: it.date,
-    dateModified: it.updated,
+    datePublished: it.date.written,
+    dateModified: it.updated.written,
     author,
     publisher: { "@type": "Organization", name: PUBLISHER, url: SITE + "/", logo: { "@type": "ImageObject", url: SITE + "/assets/mach_512.png" } },
     image: absolute(it.image || IMAGE),
@@ -318,15 +324,15 @@ function article(it, newer, older) {
     `        <meta name="description" content="${esc(it.summary)}" />`,
     `        <link rel="canonical" href="${SITE}${it.url}" />`,
     sharing({ type: "article", title: it.title, description: it.summary, url: SITE + it.url, image: it.image || IMAGE, wide: !!it.image }),
-    `        <meta property="article:published_time" content="${it.date}" />`,
-    `        <meta property="article:modified_time" content="${it.updated}" />`,
+    `        <meta property="article:published_time" content="${it.date.written}" />`,
+    `        <meta property="article:modified_time" content="${it.updated.written}" />`,
     it.tags.map((t) => `        <meta property="article:tag" content="${esc(t)}" />`).join("\n"),
     `        <script type="application/ld+json">\n${ld(it)}\n        </script>`,
   ].filter((l) => l !== "").join("\n");
   const step = (cls, label, to) => (to
     ? `<a class="news-step ${cls}" href="${to.url}" rel="${cls === "older" ? "prev" : "next"}"><span class="news-step-label">${label}</span><span class="news-step-title">${esc(to.title)}</span></a>`
     : "<span></span>");
-  const byline = [it.author ? "by " + esc(it.author) : null, it.updated !== it.date ? `updated <time datetime="${it.updated}">${readable(it.updated)}</time>` : null].filter(Boolean);
+  const byline = [it.author ? "by " + esc(it.author) : null, it.updated.day !== it.date.day ? `updated <time datetime="${it.updated.written}">${readable(it.updated.day)}</time>` : null].filter(Boolean);
   const tags = it.tags.length ? `\n                        <ul class="news-tags" aria-label="Tags">${it.tags.map((t) => `<li class="chip">${esc(t)}</li>`).join("")}</ul>` : "";
   const body = `            <main class="news">
                 <article class="wrap news-article">
@@ -347,14 +353,13 @@ ${it.html}
 // an atom feed of every item, its whole text in each entry. its time is its
 // newest item's, so the same items always make the same feed
 function feed(items) {
-  const at = (date) => date + "T00:00:00Z";
-  const updated = items.reduce((max, it) => (it.updated > max ? it.updated : max), "1970-01-01");
+  const updated = items.reduce((max, it) => (it.updated.at > max ? it.updated.at : max), "1970-01-01T00:00:00Z");
   const entries = items.map((it) => `  <entry>
     <id>${SITE}${it.url}</id>
     <title>${esc(it.title)}</title>
     <link rel="alternate" type="text/html" href="${SITE}${it.url}"/>
-    <published>${at(it.date)}</published>
-    <updated>${at(it.updated)}</updated>
+    <published>${it.date.at}</published>
+    <updated>${it.updated.at}</updated>
     <author><name>${esc(it.author || PUBLISHER)}</name></author>
     <category term="${it.kind}"/>
 ${it.tags.map((t) => `    <category term="${esc(t)}"/>`).join("\n")}${it.tags.length ? "\n" : ""}    <summary>${esc(it.summary)}</summary>
@@ -368,7 +373,7 @@ ${it.tags.map((t) => `    <category term="${esc(t)}"/>`).join("\n")}${it.tags.le
   <link rel="self" type="application/atom+xml" href="${SITE}/news/feed.xml"/>
   <link rel="alternate" type="text/html" href="${SITE}/news/"/>
   <icon>${SITE}/assets/mach_64.png</icon>
-  <updated>${at(updated)}</updated>
+  <updated>${updated}</updated>
   <author><name>${PUBLISHER}</name></author>
 ${entries}
 </feed>

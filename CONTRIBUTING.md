@@ -86,7 +86,9 @@ image: /assets/optional-share-image.png
 ---
 ```
 
-`kind` is `release` or `article`, and `date` matches the file's name. The text
+`kind` is `release` or `article`. `date` is the day in the file's name, or a
+second of that day in UTC, as `2026-12-12T05:37:05Z`, which orders the items of
+one day. `updated` takes either too. The text
 under it is the docs' markdown with no `#` heading, since the title comes from
 the front matter. A link is a heading of the item (`#part`), a path of the site
 (`/docs/types.html`) or a full address. `.github/scripts/build-news.js` refuses

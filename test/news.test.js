@@ -80,11 +80,26 @@ function meta(html, attr, name) {
   return m ? m[1] : null;
 }
 
+test("the items of one day are ordered by their times, not their names", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mach-news-times-"));
+  try {
+    for (const [slug, time] of [["mach-8-9-0", "02:30:30"], ["mach-8-10-0", "10:26:30"]]) {
+      fs.writeFileSync(path.join(dir, "2026-01-02-" + slug + ".md"), GOOD.replace("date: 2026-01-02", "date: 2026-01-02T" + time + "Z"));
+    }
+    const items = news.load(dir);
+    assert.deepEqual(items.map((it) => it.slug), ["mach-8-10-0", "mach-8-9-0"]);
+    assert.match(news.feed(items), /<published>2026-01-02T02:30:30Z<\/published>/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.throws(() => single("2026-01-02-an-item.md", GOOD.replace("date: 2026-01-02", "date: 2026-01-02T25:00:00Z")), /yyyy-mm-dd/);
+});
+
 test("an item's front matter and name are checked, and what is wrong is named", () => {
   const [it] = single("2026-01-02-an-item.md", GOOD);
   assert.equal(it.slug, "an-item");
   assert.equal(it.url, "/news/an-item/");
-  assert.equal(it.updated, "2026-01-02");
+  assert.equal(it.updated.at, "2026-01-02T00:00:00Z");
   assert.deepEqual(it.tags, []);
   assert.throws(() => single("an-item.md", GOOD), /<yyyy>-<mm>-<dd>-<slug>\.md/);
   assert.throws(() => single("2026-01-02-An_Item.md", GOOD), /<slug>/);
