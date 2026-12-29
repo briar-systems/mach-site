@@ -166,9 +166,9 @@ val groups: u32 = (v.count + map.LANES - 1) / map.LANES;
 
 If we change `LANES` in `map.mach` from 64 to 32 and rebuild the game, the shader runs in groups of 32 and the renderer requests three groups instead of two. Imagine keeping a separate copy of that number in the renderer and forgetting to update it. Two groups of 32 would leave the last chunk untouched, and we could spend a good part of the afternoon figuring out why it never shows up.
 
-While I was working on this example, I ran into the opposite problem. I tried letting the shader return early for chunks outside the camera's view as well. Why bother writing a draw command for a chunk that wasn't even on screen?
+The opposite problem is just as easy to run into. Suppose we let the shader return early for chunks outside the camera's view as well. Why bother writing a draw command for a chunk that isn't even on screen?
 
-When I checked the draw buffer after the first frame, I found six chunks marked for drawing, exactly as I expected. Then I moved the camera one column to the left and found eight. In my effort to save a few writes, I'd neglected to tell Vulkan to stop drawing the two chunks that had just gone out of view. Their draw commands were still in the buffer from the previous frame.
+The first frame looks exactly right. Then the camera moves one column to the left, and the chunks that just went out of view are still being drawn. In saving a few writes, we've neglected to tell Vulkan to stop drawing them. Their draw commands are still in the buffer from the previous frame.
 
 This is where it helps to have the same `map.command` function available on the CPU. We can pick any chunk and compare the command the CPU returns with the one the GPU leaves in the buffer. If the CPU returns a draw command with zero instances but the buffer still holds the previous frame's command, it's worth checking whether the shader writes to that slot at all.
 
