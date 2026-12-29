@@ -79,7 +79,7 @@ What happens if we go back to the short-circuiting OR? Even with an explicit com
 
 The compiler can't tell us whether `:>` is in the right place, of course. If we declassify both answers individually, we're right back where we started. We still have to decide what the client is entitled to know, but `mach check . --declassified` can show us every place we make that decision.
 
-Sometimes the answer to a single comparison *is* the answer the caller needs. Take a look at how [mach-tls verifies a TLS Finished message](https://github.com/briar-systems/mach-tls/blob/v0.21.4/src/tls13/key_schedule.mach#L540-L562). The code uses `matches:>u8` just before deciding whether the handshake can proceed. [Go's TLS client](https://github.com/golang/go/blob/go1.25.0/src/crypto/tls/handshake_client_tls13.go#L724-L728) makes the same decision with `hmac.Equal`. A comparison routine has no way of knowing whether its caller is verifying a handshake or rotating a token.
+Sometimes the answer to a single comparison *is* the answer the caller needs. Take a look at how [mach-tls verifies a TLS Finished message](https://github.com/briar-systems/mach-tls/blob/v0.21.5/src/tls13/key_schedule.mach#L554-L566). The value it expects stays secret, and [the comparison](https://github.com/briar-systems/mach-tls/blob/v0.21.5/src/peer_mac.mach#L21-L30) uses `same:>u8` just before the code decides whether the handshake can proceed. [Go's TLS client](https://github.com/golang/go/blob/go1.25.0/src/crypto/tls/handshake_client_tls13.go#L724-L728) makes the same decision with `hmac.Equal`. A comparison routine has no way of knowing whether its caller is verifying a handshake or rotating a token.
 
 ## Why involve the code generator?
 
